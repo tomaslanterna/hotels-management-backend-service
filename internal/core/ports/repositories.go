@@ -1,0 +1,32 @@
+package ports
+
+import (
+	"context"
+	"hotels-management-backend-service/internal/core/domain"
+)
+
+type UserRepository interface {
+	GetByUsername(ctx context.Context, username string) (*domain.User, error)
+	GetByID(ctx context.Context, id string) (*domain.User, error)
+	UpdateProfile(ctx context.Context, id string, name string, avatarURL string) (*domain.User, error)
+}
+
+type FilterRepository interface {
+	GetFilters(ctx context.Context) (*domain.FiltersResponse, error)
+}
+
+type OrderRepository interface {
+	GetAll(ctx context.Context, params domain.OrderFilterParams) ([]domain.Order, error)
+	GetByID(ctx context.Context, id string) (*domain.Order, error)
+	Create(ctx context.Context, req domain.CreateOrderRequest) (*domain.Order, error)
+	UpdateStatus(ctx context.Context, id string, status string, operatorName string) (*domain.Order, error)
+}
+
+type ReportRepository interface {
+	GetSummary(ctx context.Context) (*domain.ReportSummary, error)
+	GetRecurring(ctx context.Context) ([]domain.RecurringIncident, error)
+}
+
+type NotificationRepository interface {
+	SaveSubscription(ctx context.Context, req domain.SubscribeNotificationRequest) error
+}

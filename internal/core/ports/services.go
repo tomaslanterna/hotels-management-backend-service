@@ -1,0 +1,33 @@
+package ports
+
+import (
+	"context"
+	"hotels-management-backend-service/internal/core/domain"
+)
+
+type AuthService interface {
+	Login(ctx context.Context, req domain.LoginRequest) (*domain.LoginResponse, error)
+	GetAuthenticatedUser(ctx context.Context, userID string) (*domain.User, error)
+	UpdateProfile(ctx context.Context, userID string, req domain.UpdateProfileRequest) (*domain.GenericResponse, error)
+}
+
+type FilterService interface {
+	GetFilters(ctx context.Context) (*domain.FiltersResponse, error)
+}
+
+type OrderService interface {
+	GetOrders(ctx context.Context, params domain.OrderFilterParams) ([]domain.Order, error)
+	GetOrderByID(ctx context.Context, id string) (*domain.Order, error)
+	CreateOrder(ctx context.Context, req domain.CreateOrderRequest) (*domain.CreateOrderResponse, error)
+	UpdateOrderStatus(ctx context.Context, id string, req domain.UpdateOrderStatusRequest) (*domain.GenericResponse, error)
+}
+
+type ReportService interface {
+	GetSummary(ctx context.Context) (*domain.ReportSummary, error)
+	GetRecurring(ctx context.Context) ([]domain.RecurringIncident, error)
+	ExportReport(ctx context.Context, req domain.ExportReportRequest) ([]domain.Order, error)
+}
+
+type NotificationService interface {
+	Subscribe(ctx context.Context, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error)
+}
