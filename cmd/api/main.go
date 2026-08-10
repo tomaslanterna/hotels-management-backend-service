@@ -16,14 +16,9 @@ import (
 	"hotels-management-backend-service/internal/core/services"
 )
 
-const defaultNeonConnStr = "postgresql://neondb_owner:npg_o7ykH9Mglrpb@ep-bitter-morning-aup8bc47.c-10.us-east-1.aws.neon.tech/neondb?sslmode=require"
-
 func main() {
 	// 1. Inicialización de Repositorios (PostgreSQL o Mock Fallback)
 	connStr := os.Getenv("DATABASE_URL")
-	if connStr == "" {
-		connStr = defaultNeonConnStr
-	}
 
 	var userRepo ports.UserRepository
 	var filterRepo ports.FilterRepository
@@ -31,27 +26,36 @@ func main() {
 	var reportRepo ports.ReportRepository
 	var notificationRepo ports.NotificationRepository
 
-	db, err := postgres.NewDBConnection(connStr)
-	if err != nil {
-		log.Printf("⚠️ No se pudo conectar a PostgreSQL (%v). Usando adaptadores Mock en memoria...", err)
+	if connStr == "" {
+		log.Println("⚠️ Variable de entorno DATABASE_URL no configurada. Usando adaptadores Mock en memoria...")
 		userRepo = mock.NewUserRepository()
 		filterRepo = mock.NewFilterRepository()
 		orderRepo = mock.NewOrderRepository()
 		reportRepo = mock.NewReportRepository()
 		notificationRepo = mock.NewNotificationRepository()
 	} else {
-		defer db.Close()
+		db, err := postgres.NewDBConnection(connStr)
+		if err != nil {
+			log.Printf("⚠️ No se pudo conectar a PostgreSQL (%v). Usando adaptadores Mock en memoria...", err)
+			userRepo = mock.NewUserRepository()
+			filterRepo = mock.NewFilterRepository()
+			orderRepo = mock.NewOrderRepository()
+			reportRepo = mock.NewReportRepository()
+			notificationRepo = mock.NewNotificationRepository()
+		} else {
+			defer db.Close()
 
-		if err := postgres.InitSchemaAndSeed(db); err != nil {
-			log.Printf("⚠️ Error inicializando esquema en PostgreSQL: %v", err)
+			if err := postgres.InitSchemaAndSeed(db); err != nil {
+				log.Printf("⚠️ Error inicializando esquema en PostgreSQL: %v", err)
+			}
+
+			userRepo = postgres.NewUserRepository(db)
+			filterRepo = postgres.NewFilterRepository(db)
+			orderRepo = postgres.NewOrderRepository(db)
+			reportRepo = postgres.NewReportRepository(db)
+			notificationRepo = postgres.NewNotificationRepository(db)
+			log.Println("⚡ Repositorios PostgreSQL activos y listos para servir peticiones.")
 		}
-
-		userRepo = postgres.NewUserRepository(db)
-		filterRepo = postgres.NewFilterRepository(db)
-		orderRepo = postgres.NewOrderRepository(db)
-		reportRepo = postgres.NewReportRepository(db)
-		notificationRepo = postgres.NewNotificationRepository(db)
-		log.Println("⚡ Repositorios PostgreSQL activos y listos para servir peticiones.")
 	}
 
 	// 2. Inicialización de Servicios (Lógica de Negocio / Casos de Uso)

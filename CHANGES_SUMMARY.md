@@ -35,7 +35,7 @@ Este documento contiene el registro completo de la arquitectura, cambios realiza
 - **Región**: `us-east-1` (N. Virginia, EE. UU.)
 - **Cadena de Conexión**:
   ```text
-  postgresql://neondb_owner:npg_o7ykH9Mglrpb@ep-bitter-morning-aup8bc47.c-10.us-east-1.aws.neon.tech/neondb?sslmode=require
+  postgresql://<user>:<password>@<host>/<dbname>?sslmode=require
   ```
 
 ---
