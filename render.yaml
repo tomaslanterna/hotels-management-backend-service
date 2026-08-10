@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: sigema-backend
+    env: go
+    plan: free
+    buildCommand: go build -o sigema-api ./cmd/api
+    startCommand: ./sigema-api
+    healthCheckPath: /health
