@@ -27,3 +27,10 @@ type ExportReportRequest struct {
 	Status      string `json:"status"`
 	Format      string `json:"format"`
 }
+
+type SectorDistribution struct {
+	Sector     string `json:"sector"`
+	Count      int    `json:"count"`
+	Percentage int    `json:"percentage"`
+}
+

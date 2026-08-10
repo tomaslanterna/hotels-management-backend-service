@@ -59,6 +59,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		// 4. Reportes y Analíticas
 		r.Get("/reports/summary", cfg.ReportHandler.GetSummary)
 		r.Get("/reports/recurring", cfg.ReportHandler.GetRecurring)
+		r.Get("/reports/sectors", cfg.ReportHandler.GetSectors)
 		r.Post("/reports/export", cfg.ReportHandler.ExportReport)
 
 		// 5. Notificaciones Push

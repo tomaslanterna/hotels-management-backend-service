@@ -13,16 +13,21 @@ func NewReportRepository() ports.ReportRepository {
 	return &reportRepository{}
 }
 
-func (r *reportRepository) GetSummary(ctx context.Context) (*domain.ReportSummary, error) {
+func (r *reportRepository) GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error) {
+	total := 89
+	if timeframe == "quarter" {
+		total = 267
+	}
+
 	return &domain.ReportSummary{
-		TotalIncidentsThisMonth:  89,
+		TotalIncidentsThisMonth:  total,
 		AvgResolutionTimeMinutes: 38,
 		MostAffectedSector:       "Habitaciones (Pisos 100 y 200)",
 		ResolutionSuccessRate:    "94.3%",
 	}, nil
 }
 
-func (r *reportRepository) GetRecurring(ctx context.Context) ([]domain.RecurringIncident, error) {
+func (r *reportRepository) GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error) {
 	return []domain.RecurringIncident{
 		{
 			ID:                   "inc-1",
@@ -46,5 +51,24 @@ func (r *reportRepository) GetRecurring(ctx context.Context) ([]domain.Recurring
 			AvgResolutionMinutes: 65,
 			HighlightColor:       "YELLOW",
 		},
+		{
+			ID:                   "inc-3",
+			Rank:                 3,
+			Title:                "Puerta balcón no traba / cerradura dura",
+			Category:             "Cerraduras y Accesos",
+			Count:                15,
+			Percentage:           17,
+			CommonLocation:       "Habitaciones Piso 2 y 4",
+			AvgResolutionMinutes: 30,
+			HighlightColor:       "BLUE",
+		},
+	}, nil
+}
+
+func (r *reportRepository) GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error) {
+	return []domain.SectorDistribution{
+		{Sector: "Habitaciones", Count: 52, Percentage: 58},
+		{Sector: "Cocina & Restaurant", Count: 20, Percentage: 22},
+		{Sector: "Piscina & Gimnasio", Count: 17, Percentage: 20},
 	}, nil
 }

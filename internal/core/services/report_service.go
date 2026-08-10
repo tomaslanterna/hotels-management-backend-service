@@ -19,12 +19,16 @@ func NewReportService(reportRepo ports.ReportRepository, orderRepo ports.OrderRe
 	}
 }
 
-func (s *reportService) GetSummary(ctx context.Context) (*domain.ReportSummary, error) {
-	return s.reportRepo.GetSummary(ctx)
+func (s *reportService) GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error) {
+	return s.reportRepo.GetSummary(ctx, timeframe)
 }
 
-func (s *reportService) GetRecurring(ctx context.Context) ([]domain.RecurringIncident, error) {
-	return s.reportRepo.GetRecurring(ctx)
+func (s *reportService) GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error) {
+	return s.reportRepo.GetRecurring(ctx, timeframe)
+}
+
+func (s *reportService) GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error) {
+	return s.reportRepo.GetSectors(ctx, timeframe)
 }
 
 func (s *reportService) ExportReport(ctx context.Context, req domain.ExportReportRequest) ([]domain.Order, error) {

@@ -25,8 +25,9 @@ type OrderRepository interface {
 }
 
 type ReportRepository interface {
-	GetSummary(ctx context.Context) (*domain.ReportSummary, error)
-	GetRecurring(ctx context.Context) ([]domain.RecurringIncident, error)
+	GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error)
+	GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error)
+	GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error)
 }
 
 type NotificationRepository interface {
