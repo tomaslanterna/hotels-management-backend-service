@@ -29,6 +29,7 @@ type CreateOrderRequest struct {
 	Description   string  `json:"description"`
 	Observations  string  `json:"observations"`
 	PhotoBase64   *string `json:"photoBase64"`
+	OperatorName  *string `json:"operatorName"`
 }
 
 type CreateOrderResponse struct {

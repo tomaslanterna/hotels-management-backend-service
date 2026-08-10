@@ -132,12 +132,17 @@ func (r *orderRepository) Create(ctx context.Context, req domain.CreateOrderRequ
 		photoVal = *req.PhotoBase64
 	}
 
+	var operatorVal interface{} = nil
+	if req.OperatorName != nil && *req.OperatorName != "" {
+		operatorVal = *req.OperatorName
+	}
+
 	query := `
 		INSERT INTO orders (id, created_at, applicant_name, priority, location, status, description, observations, failure_type, photo_base64, operator_name)
-		VALUES ($1, $2, $3, $4, $5, 'PENDING', $6, $7, $8, $9, NULL)
+		VALUES ($1, $2, $3, $4, $5, 'PENDING', $6, $7, $8, $9, $10)
 		RETURNING id, created_at, applicant_name, priority, location, status, description, observations, failure_type, photo_base64, operator_name;
 	`
-	row := r.db.QueryRowContext(ctx, query, newID, nowISO, req.ApplicantName, req.Priority, req.Location, req.Description, req.Observations, req.FailureType, photoVal)
+	row := r.db.QueryRowContext(ctx, query, newID, nowISO, req.ApplicantName, req.Priority, req.Location, req.Description, req.Observations, req.FailureType, photoVal, operatorVal)
 
 	var o domain.Order
 	var photo, op sql.NullString
