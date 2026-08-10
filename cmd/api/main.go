@@ -10,53 +10,33 @@ import (
 	"time"
 
 	"hotels-management-backend-service/internal/adapters/handlers"
-	"hotels-management-backend-service/internal/adapters/repository/mock"
 	"hotels-management-backend-service/internal/adapters/repository/postgres"
-	"hotels-management-backend-service/internal/core/ports"
 	"hotels-management-backend-service/internal/core/services"
 )
 
 func main() {
-	// 1. Inicialización de Repositorios (PostgreSQL o Mock Fallback)
+	// 1. Inicialización de Repositorios (PostgreSQL)
 	connStr := os.Getenv("DATABASE_URL")
-
-	var userRepo ports.UserRepository
-	var filterRepo ports.FilterRepository
-	var orderRepo ports.OrderRepository
-	var reportRepo ports.ReportRepository
-	var notificationRepo ports.NotificationRepository
-
 	if connStr == "" {
-		log.Println("⚠️ Variable de entorno DATABASE_URL no configurada. Usando adaptadores Mock en memoria...")
-		userRepo = mock.NewUserRepository()
-		filterRepo = mock.NewFilterRepository()
-		orderRepo = mock.NewOrderRepository()
-		reportRepo = mock.NewReportRepository()
-		notificationRepo = mock.NewNotificationRepository()
-	} else {
-		db, err := postgres.NewDBConnection(connStr)
-		if err != nil {
-			log.Printf("⚠️ No se pudo conectar a PostgreSQL (%v). Usando adaptadores Mock en memoria...", err)
-			userRepo = mock.NewUserRepository()
-			filterRepo = mock.NewFilterRepository()
-			orderRepo = mock.NewOrderRepository()
-			reportRepo = mock.NewReportRepository()
-			notificationRepo = mock.NewNotificationRepository()
-		} else {
-			defer db.Close()
-
-			if err := postgres.InitSchemaAndSeed(db); err != nil {
-				log.Printf("⚠️ Error inicializando esquema en PostgreSQL: %v", err)
-			}
-
-			userRepo = postgres.NewUserRepository(db)
-			filterRepo = postgres.NewFilterRepository(db)
-			orderRepo = postgres.NewOrderRepository(db)
-			reportRepo = postgres.NewReportRepository(db)
-			notificationRepo = postgres.NewNotificationRepository(db)
-			log.Println("⚡ Repositorios PostgreSQL activos y listos para servir peticiones.")
-		}
+		log.Fatalf("❌ Error crítico: La variable de entorno DATABASE_URL no está configurada.")
 	}
+
+	db, err := postgres.NewDBConnection(connStr)
+	if err != nil {
+		log.Fatalf("❌ Error de conexión a PostgreSQL: %v", err)
+	}
+	defer db.Close()
+
+	if err := postgres.InitSchemaAndSeed(db); err != nil {
+		log.Printf("⚠️ Error inicializando esquema en PostgreSQL: %v", err)
+	}
+
+	userRepo := postgres.NewUserRepository(db)
+	filterRepo := postgres.NewFilterRepository(db)
+	orderRepo := postgres.NewOrderRepository(db)
+	reportRepo := postgres.NewReportRepository(db)
+	notificationRepo := postgres.NewNotificationRepository(db)
+	log.Println("⚡ Repositorios PostgreSQL activos y listos para servir peticiones.")
 
 	// 2. Inicialización de Servicios (Lógica de Negocio / Casos de Uso)
 	authService := services.NewAuthService(userRepo)

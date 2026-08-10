@@ -25,17 +25,7 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 
 	user, err := s.userRepo.GetByUsername(ctx, req.Username)
 	if err != nil {
-		// Fallback para mock si se ingresan credenciales genéricas
-		user = &domain.User{
-			ID:        "usr-1",
-			Name:      "Roberto Gómez",
-			Username:  req.Username,
-			Role:      "ADMIN",
-			RoleTitle: "Administrador de Mantenimiento",
-			Cargo:     "Jefe de Mantenimiento",
-			AvatarURL: "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix",
-			Area:      "Mantenimiento General",
-		}
+		return nil, errors.New("credenciales inválidas: el usuario no existe")
 	}
 
 	token := "mock-jwt-token-sigema-123456"
@@ -48,22 +38,12 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 
 func (s *authService) GetAuthenticatedUser(ctx context.Context, userID string) (*domain.User, error) {
 	if userID == "" {
-		userID = "usr-1"
+		userID = "usr-admin"
 	}
 
 	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
-		// Fallback si no lo encuentra
-		return &domain.User{
-			ID:        "usr-1",
-			Name:      "Roberto Gómez",
-			Username:  "admin",
-			Role:      "ADMIN",
-			RoleTitle: "Administrador de Mantenimiento",
-			Cargo:     "Jefe de Mantenimiento",
-			AvatarURL: "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix",
-			Area:      "Mantenimiento General",
-		}, nil
+		return nil, errors.New("usuario no encontrado en la base de datos")
 	}
 
 	return user, nil

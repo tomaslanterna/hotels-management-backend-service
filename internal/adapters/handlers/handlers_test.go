@@ -86,7 +86,7 @@ func Test2_AuthMe(t *testing.T) {
 		t.Fatalf("Error deserializando respuesta: %v", err)
 	}
 
-	if user.ID != "usr-1" {
+	if user.ID != "usr-admin" {
 		t.Errorf("ID de usuario inesperado: %s", user.ID)
 	}
 }

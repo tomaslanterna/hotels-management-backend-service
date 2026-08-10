@@ -64,22 +64,8 @@ func (r *userRepository) UpdateProfile(ctx context.Context, id string, name stri
 
 	var u domain.User
 	err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area)
-	if err == nil {
-		return &u, nil
-	}
-
-	// 2. Si no encontró ese id específico, actualiza el primer usuario administrador disponible
-	fallbackQuery := `
-		UPDATE users 
-		SET name = COALESCE(NULLIF($1, ''), name), 
-		    avatar_url = COALESCE(NULLIF($2, ''), avatar_url)
-		WHERE role = 'ADMIN' OR id = 'usr-admin'
-		RETURNING id, name, username, role, role_title, cargo, avatar_url, area;
-	`
-	rowFallback := r.db.QueryRowContext(ctx, fallbackQuery, name, avatarURL)
-	errFallback := rowFallback.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area)
-	if errFallback != nil {
-		return nil, fmt.Errorf("error al actualizar perfil de usuario: %w", errFallback)
+	if err != nil {
+		return nil, fmt.Errorf("error al actualizar perfil de usuario: %w", err)
 	}
 
 	return &u, nil

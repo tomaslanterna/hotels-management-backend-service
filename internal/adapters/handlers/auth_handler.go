@@ -35,7 +35,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) GetMe(w http.ResponseWriter, r *http.Request) {
-	user, err := h.authService.GetAuthenticatedUser(r.Context(), "usr-1")
+	user, err := h.authService.GetAuthenticatedUser(r.Context(), "usr-admin")
 	if err != nil {
 		respondWithError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -51,7 +51,7 @@ func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := h.authService.UpdateProfile(r.Context(), "usr-1", req)
+	resp, err := h.authService.UpdateProfile(r.Context(), "usr-admin", req)
 	if err != nil {
 		respondWithError(w, http.StatusBadRequest, err.Error())
 		return
