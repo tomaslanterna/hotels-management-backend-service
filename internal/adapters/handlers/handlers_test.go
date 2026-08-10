@@ -351,3 +351,37 @@ func Test12_NotificationSubscribe(t *testing.T) {
 		t.Errorf("Respuesta de suscripción inesperada: %+v", res)
 	}
 }
+
+func Test13_CreateUser(t *testing.T) {
+	router := setupTestRouter()
+
+	body := domain.CreateUserRequest{
+		Username: "nuevo_tecnico",
+		Password: "123",
+		Name:     "Pedro Ramírez",
+		Role:     "TECHNICIAN",
+		Cargo:    "Técnico de Climatización",
+		Area:     "Mantenimiento & Clima",
+	}
+	jsonBody, _ := json.Marshal(body)
+
+	req, _ := http.NewRequest("POST", "/v1/users", bytes.NewBuffer(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("Esperado status 201 Created, obtenido %d. Cuerpo: %s", rr.Code, rr.Body.String())
+	}
+
+	var res domain.CreateUserResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
+		t.Fatalf("Error deserializando respuesta: %v", err)
+	}
+
+	if res.Status != "success" || res.User.Username != "nuevo_tecnico" {
+		t.Errorf("Respuesta de creación de usuario inesperada: %+v", res)
+	}
+}
+

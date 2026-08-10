@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -83,3 +84,82 @@ func (r *userRepository) UpdateProfile(ctx context.Context, id string, name stri
 
 	return &u, nil
 }
+
+func (r *userRepository) Create(ctx context.Context, req domain.CreateUserRequest) (*domain.User, error) {
+	// Verificar si el nombre de usuario ya existe
+	var count int
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER($1);`, req.Username).Scan(&count)
+	if count > 0 {
+		return nil, fmt.Errorf("el usuario '%s' ya existe", req.Username)
+	}
+
+	id := fmt.Sprintf("usr-%d", time.Now().UnixNano()/1e6)
+
+	roleTitle := req.RoleTitle
+	if roleTitle == "" {
+		switch req.Role {
+		case "ADMIN":
+			roleTitle = "Administrador de Mantenimiento"
+		case "TECHNICIAN":
+			roleTitle = "Técnico de Mantenimiento"
+		default:
+			roleTitle = "Personal de Sector / Habitación"
+		}
+	}
+
+	cargo := req.Cargo
+	if cargo == "" {
+		switch req.Role {
+		case "ADMIN":
+			cargo = "Jefe de Mantenimiento"
+		case "TECHNICIAN":
+			cargo = "Técnico de Mantenimiento"
+		default:
+			cargo = "Gobernanta / Personal de Piso"
+		}
+	}
+
+	avatarURL := req.AvatarURL
+	if avatarURL == "" {
+		avatarURL = fmt.Sprintf("https://api.dicebear.com/7.x/avataaars/svg?seed=%s", req.Username)
+	}
+
+	area := req.Area
+	if area == "" {
+		area = "Mantenimiento General"
+	}
+
+	query := `
+		INSERT INTO users (id, name, username, role, role_title, cargo, avatar_url, area)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING id, name, username, role, role_title, cargo, avatar_url, area;
+	`
+	row := r.db.QueryRowContext(ctx, query, id, req.Name, req.Username, req.Role, roleTitle, cargo, avatarURL, area)
+
+	var u domain.User
+	if err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area); err != nil {
+		return nil, fmt.Errorf("error al insertar usuario en PostgreSQL: %w", err)
+	}
+
+	return &u, nil
+}
+
+func (r *userRepository) GetAll(ctx context.Context) ([]domain.User, error) {
+	query := `SELECT id, name, username, role, role_title, cargo, avatar_url, area FROM users ORDER BY name ASC;`
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("error al consultar usuarios: %w", err)
+	}
+	defer rows.Close()
+
+	var users []domain.User
+	for rows.Next() {
+		var u domain.User
+		if err := rows.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area); err == nil {
+			users = append(users, u)
+		}
+	}
+
+	return users, nil
+}
+

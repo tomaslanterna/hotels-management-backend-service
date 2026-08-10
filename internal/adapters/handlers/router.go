@@ -40,10 +40,12 @@ func NewRouter(cfg RouterConfig) http.Handler {
 
 	// Rutas v1
 	r.Route("/v1", func(r chi.Router) {
-		// 1. Autenticación y Perfil
+		// 1. Autenticación, Perfil y Gestión de Usuarios
 		r.Post("/auth/login", cfg.AuthHandler.Login)
 		r.Get("/auth/me", cfg.AuthHandler.GetMe)
 		r.Put("/profile", cfg.AuthHandler.UpdateProfile)
+		r.Post("/users", cfg.AuthHandler.CreateUser)
+		r.Get("/users", cfg.AuthHandler.GetUsers)
 
 		// 2. Filtros Dinámicos
 		r.Get("/filters", cfg.FilterHandler.GetFilters)

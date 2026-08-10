@@ -9,6 +9,8 @@ type UserRepository interface {
 	GetByUsername(ctx context.Context, username string) (*domain.User, error)
 	GetByID(ctx context.Context, id string) (*domain.User, error)
 	UpdateProfile(ctx context.Context, id string, name string, avatarURL string) (*domain.User, error)
+	Create(ctx context.Context, req domain.CreateUserRequest) (*domain.User, error)
+	GetAll(ctx context.Context) ([]domain.User, error)
 }
 
 type FilterRepository interface {

@@ -9,6 +9,8 @@ type AuthService interface {
 	Login(ctx context.Context, req domain.LoginRequest) (*domain.LoginResponse, error)
 	GetAuthenticatedUser(ctx context.Context, userID string) (*domain.User, error)
 	UpdateProfile(ctx context.Context, userID string, req domain.UpdateProfileRequest) (*domain.GenericResponse, error)
+	CreateUser(ctx context.Context, req domain.CreateUserRequest) (*domain.CreateUserResponse, error)
+	GetUsers(ctx context.Context) ([]domain.User, error)
 }
 
 type FilterService interface {

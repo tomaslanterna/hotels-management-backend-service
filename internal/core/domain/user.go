@@ -26,7 +26,26 @@ type UpdateProfileRequest struct {
 	AvatarURL string `json:"avatarUrl"`
 }
 
+type CreateUserRequest struct {
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	RoleTitle string `json:"roleTitle,omitempty"`
+	Cargo     string `json:"cargo,omitempty"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
+	Area      string `json:"area,omitempty"`
+}
+
+type CreateUserResponse struct {
+	Status  string `json:"status"`
+	ID      string `json:"id"`
+	Message string `json:"message"`
+	User    User   `json:"user"`
+}
+
 type GenericResponse struct {
 	Status  string `json:"status"`
 	Message string `json:"message"`
 }
+

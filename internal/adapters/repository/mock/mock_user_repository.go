@@ -3,7 +3,9 @@ package mock
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+	"time"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -103,3 +105,76 @@ func (r *userRepository) UpdateProfile(ctx context.Context, id string, name stri
 
 	return nil, errors.New("usuario no encontrado")
 }
+
+func (r *userRepository) Create(ctx context.Context, req domain.CreateUserRequest) (*domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for _, u := range r.users {
+		if u.Username == req.Username {
+			return nil, errors.New("el usuario ya existe")
+		}
+	}
+
+	id := fmt.Sprintf("usr-%d", time.Now().UnixNano()/1e6)
+
+	roleTitle := req.RoleTitle
+	if roleTitle == "" {
+		switch req.Role {
+		case "ADMIN":
+			roleTitle = "Administrador de Mantenimiento"
+		case "TECHNICIAN":
+			roleTitle = "Técnico de Mantenimiento"
+		default:
+			roleTitle = "Personal de Sector / Habitación"
+		}
+	}
+
+	cargo := req.Cargo
+	if cargo == "" {
+		switch req.Role {
+		case "ADMIN":
+			cargo = "Jefe de Mantenimiento"
+		case "TECHNICIAN":
+			cargo = "Técnico de Mantenimiento"
+		default:
+			cargo = "Gobernanta / Personal de Piso"
+		}
+	}
+
+	avatarURL := req.AvatarURL
+	if avatarURL == "" {
+		avatarURL = fmt.Sprintf("https://api.dicebear.com/7.x/avataaars/svg?seed=%s", req.Username)
+	}
+
+	area := req.Area
+	if area == "" {
+		area = "Mantenimiento General"
+	}
+
+	u := &domain.User{
+		ID:        id,
+		Name:      req.Name,
+		Username:  req.Username,
+		Role:      req.Role,
+		RoleTitle: roleTitle,
+		Cargo:     cargo,
+		AvatarURL: avatarURL,
+		Area:      area,
+	}
+
+	r.users[req.Username] = u
+	return u, nil
+}
+
+func (r *userRepository) GetAll(ctx context.Context) ([]domain.User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var list []domain.User
+	for _, u := range r.users {
+		list = append(list, *u)
+	}
+	return list, nil
+}
+

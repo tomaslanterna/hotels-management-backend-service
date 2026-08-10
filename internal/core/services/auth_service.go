@@ -84,3 +84,26 @@ func (s *authService) UpdateProfile(ctx context.Context, userID string, req doma
 		Message: "Perfil actualizado correctamente",
 	}, nil
 }
+
+func (s *authService) CreateUser(ctx context.Context, req domain.CreateUserRequest) (*domain.CreateUserResponse, error) {
+	if req.Username == "" || req.Name == "" || req.Role == "" {
+		return nil, errors.New("los campos username, name y role son obligatorios")
+	}
+
+	user, err := s.userRepo.Create(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	return &domain.CreateUserResponse{
+		Status:  "success",
+		ID:      user.ID,
+		Message: "Usuario creado exitosamente",
+		User:    *user,
+	}, nil
+}
+
+func (s *authService) GetUsers(ctx context.Context) ([]domain.User, error) {
+	return s.userRepo.GetAll(ctx)
+}
+
