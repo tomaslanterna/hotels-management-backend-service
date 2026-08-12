@@ -10,6 +10,8 @@ type AuthService interface {
 	GetAuthenticatedUser(ctx context.Context, userID string) (*domain.User, error)
 	UpdateProfile(ctx context.Context, userID string, req domain.UpdateProfileRequest) (*domain.GenericResponse, error)
 	CreateUser(ctx context.Context, req domain.CreateUserRequest) (*domain.CreateUserResponse, error)
+	UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error)
+	DeleteUser(ctx context.Context, id string) error
 	GetUsers(ctx context.Context) ([]domain.User, error)
 }
 
@@ -22,6 +24,7 @@ type OrderService interface {
 	GetOrderByID(ctx context.Context, id string) (*domain.Order, error)
 	CreateOrder(ctx context.Context, req domain.CreateOrderRequest) (*domain.CreateOrderResponse, error)
 	UpdateOrderStatus(ctx context.Context, id string, req domain.UpdateOrderStatusRequest) (*domain.GenericResponse, error)
+	UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error)
 }
 
 type ReportService interface {

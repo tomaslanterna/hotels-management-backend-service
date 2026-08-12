@@ -105,6 +105,7 @@ func InitSchemaAndSeed(db *sql.DB) error {
 			('STATUS', 'PENDING', 'Pendiente'),
 			('STATUS', 'IN_PROGRESS', 'En Proceso'),
 			('STATUS', 'RESOLVED', 'Resuelta'),
+			('STATUS', 'REJECTED', 'Rechazada'),
 			('PRIORITY', 'ALTA', 'Alta'),
 			('PRIORITY', 'MEDIA', 'Media'),
 			('PRIORITY', 'BAJA', 'Baja'),
@@ -116,6 +117,10 @@ func InitSchemaAndSeed(db *sql.DB) error {
 			('LOCATION', 'Bar', 'Bar'),
 			('LOCATION', 'Recepción', 'Recepción'),
 			('LOCATION', 'Sala de eventos', 'Sala de eventos'),
+			('LOCATION', 'Generador', 'Generador'),
+			('LOCATION', 'Azotea', 'Azotea'),
+			('LOCATION', 'Sala de calderas', 'Sala de calderas'),
+			('LOCATION', 'Sala de bombas', 'Sala de bombas'),
 			('FAILURE_TYPE', 'Baño y Fontanería', 'Baño y Fontanería'),
 			('FAILURE_TYPE', 'Aire Acondicionado y Clima', 'Aire Acondicionado y Clima'),
 			('FAILURE_TYPE', 'Iluminación y Electricidad', 'Iluminación y Electricidad'),
@@ -125,6 +130,21 @@ func InitSchemaAndSeed(db *sql.DB) error {
 			('FAILURE_TYPE', 'General / Estructural', 'General / Estructural');`
 		if _, err := db.Exec(filtersSeed); err != nil {
 			log.Printf("Advertencia al poblar filtros: %v", err)
+		}
+	} else {
+		newFilterOptions := []struct {
+			category string
+			val      string
+			label    string
+		}{
+			{"STATUS", "REJECTED", "Rechazada"},
+			{"LOCATION", "Generador", "Generador"},
+			{"LOCATION", "Azotea", "Azotea"},
+			{"LOCATION", "Sala de calderas", "Sala de calderas"},
+			{"LOCATION", "Sala de bombas", "Sala de bombas"},
+		}
+		for _, opt := range newFilterOptions {
+			_, _ = db.Exec(`INSERT INTO filter_options (category, val, label) SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM filter_options WHERE category=$1 AND val=$2);`, opt.category, opt.val, opt.label)
 		}
 	}
 

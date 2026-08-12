@@ -103,18 +103,23 @@ func (r *orderRepository) Create(ctx context.Context, req domain.CreateOrderRequ
 	newID := fmt.Sprintf("%d", r.nextIDVal)
 	r.nextIDVal++
 
+	status := req.Status
+	if status == "" {
+		status = "PENDING"
+	}
+
 	newOrder := domain.Order{
 		ID:            newID,
 		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
 		ApplicantName: req.ApplicantName,
 		Priority:      req.Priority,
 		Location:      req.Location,
-		Status:        "PENDING",
+		Status:        status,
 		Description:   req.Description,
 		Observations:  req.Observations,
 		FailureType:   req.FailureType,
 		PhotoBase64:   req.PhotoBase64,
-		OperatorName:  nil,
+		OperatorName:  req.OperatorName,
 	}
 
 	r.orders = append(r.orders, newOrder)
@@ -131,6 +136,42 @@ func (r *orderRepository) UpdateStatus(ctx context.Context, id string, status st
 			if operatorName != "" {
 				op := operatorName
 				r.orders[i].OperatorName = &op
+			}
+			return &r.orders[i], nil
+		}
+	}
+	return nil, errors.New("orden no encontrada")
+}
+
+func (r *orderRepository) UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for i := range r.orders {
+		if r.orders[i].ID == id {
+			if req.ApplicantName != "" {
+				r.orders[i].ApplicantName = req.ApplicantName
+			}
+			if req.Priority != "" {
+				r.orders[i].Priority = req.Priority
+			}
+			if req.Location != "" {
+				r.orders[i].Location = req.Location
+			}
+			if req.FailureType != "" {
+				r.orders[i].FailureType = req.FailureType
+			}
+			if req.Description != "" {
+				r.orders[i].Description = req.Description
+			}
+			if req.Observations != "" {
+				r.orders[i].Observations = req.Observations
+			}
+			if req.Status != "" {
+				r.orders[i].Status = req.Status
+			}
+			if req.OperatorName != nil {
+				r.orders[i].OperatorName = req.OperatorName
 			}
 			return &r.orders[i], nil
 		}

@@ -39,6 +39,9 @@ func (s *orderService) CreateOrder(ctx context.Context, req domain.CreateOrderRe
 	if req.Location == "" {
 		return nil, errors.New("la ubicación es requerida")
 	}
+	if req.Status == "" {
+		req.Status = "PENDING"
+	}
 
 	order, err := s.orderRepo.Create(ctx, req)
 	if err != nil {
@@ -69,4 +72,11 @@ func (s *orderService) UpdateOrderStatus(ctx context.Context, id string, req dom
 		Status:  "success",
 		Message: "Estado de orden actualizado correctamente",
 	}, nil
+}
+
+func (s *orderService) UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error) {
+	if id == "" {
+		return nil, errors.New("ID de orden no proporcionado")
+	}
+	return s.orderRepo.UpdateOrder(ctx, id, req)
 }

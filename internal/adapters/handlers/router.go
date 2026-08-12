@@ -46,6 +46,10 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		r.Put("/profile", cfg.AuthHandler.UpdateProfile)
 		r.Post("/users", cfg.AuthHandler.CreateUser)
 		r.Get("/users", cfg.AuthHandler.GetUsers)
+		r.Put("/auth/users/{id}", cfg.AuthHandler.UpdateUser)
+		r.Delete("/auth/users/{id}", cfg.AuthHandler.DeleteUser)
+		r.Put("/users/{id}", cfg.AuthHandler.UpdateUser)
+		r.Delete("/users/{id}", cfg.AuthHandler.DeleteUser)
 
 		// 2. Filtros Dinámicos
 		r.Get("/filters", cfg.FilterHandler.GetFilters)
@@ -54,6 +58,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 		r.Get("/orders", cfg.OrderHandler.GetOrders)
 		r.Get("/orders/{id}", cfg.OrderHandler.GetOrderByID)
 		r.Post("/orders", cfg.OrderHandler.CreateOrder)
+		r.Put("/orders/{id}", cfg.OrderHandler.UpdateOrder)
 		r.Patch("/orders/{id}/status", cfg.OrderHandler.UpdateOrderStatus)
 
 		// 4. Reportes y Analíticas

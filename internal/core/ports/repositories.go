@@ -10,6 +10,8 @@ type UserRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.User, error)
 	UpdateProfile(ctx context.Context, id string, name string, avatarURL string) (*domain.User, error)
 	Create(ctx context.Context, req domain.CreateUserRequest) (*domain.User, error)
+	UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error)
+	DeleteUser(ctx context.Context, id string) error
 	GetAll(ctx context.Context) ([]domain.User, error)
 }
 
@@ -22,6 +24,7 @@ type OrderRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.Order, error)
 	Create(ctx context.Context, req domain.CreateOrderRequest) (*domain.Order, error)
 	UpdateStatus(ctx context.Context, id string, status string, operatorName string) (*domain.Order, error)
+	UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error)
 }
 
 type ReportRepository interface {

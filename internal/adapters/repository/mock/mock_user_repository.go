@@ -167,6 +167,66 @@ func (r *userRepository) Create(ctx context.Context, req domain.CreateUserReques
 	return u, nil
 }
 
+func (r *userRepository) UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var targetKey string
+	var targetUser *domain.User
+
+	for key, u := range r.users {
+		if u.ID == id || u.Username == id {
+			targetKey = key
+			targetUser = u
+			break
+		}
+	}
+
+	if targetUser == nil {
+		return nil, errors.New("usuario no encontrado")
+	}
+
+	if req.Name != "" {
+		targetUser.Name = req.Name
+	}
+	if req.Role != "" {
+		targetUser.Role = req.Role
+	}
+	if req.RoleTitle != "" {
+		targetUser.RoleTitle = req.RoleTitle
+	}
+	if req.Cargo != "" {
+		targetUser.Cargo = req.Cargo
+	}
+	if req.Area != "" {
+		targetUser.Area = req.Area
+	}
+	if req.AvatarURL != "" {
+		targetUser.AvatarURL = req.AvatarURL
+	}
+	if req.Username != "" && req.Username != targetUser.Username {
+		delete(r.users, targetKey)
+		targetUser.Username = req.Username
+		r.users[req.Username] = targetUser
+	}
+
+	return targetUser, nil
+}
+
+func (r *userRepository) DeleteUser(ctx context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	for key, u := range r.users {
+		if u.ID == id || u.Username == id {
+			delete(r.users, key)
+			return nil
+		}
+	}
+
+	return errors.New("usuario no encontrado")
+}
+
 func (r *userRepository) GetAll(ctx context.Context) ([]domain.User, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

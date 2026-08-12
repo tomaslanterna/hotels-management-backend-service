@@ -65,7 +65,7 @@ func Test1_AuthLogin(t *testing.T) {
 		t.Fatalf("Error deserializando respuesta: %v", err)
 	}
 
-	if res.Token == "" || res.User.Username != "admin" {
+	if res.Token != "mock-jwt-token-usr-admin" || res.User.Username != "admin" {
 		t.Errorf("Respuesta de login inesperada: %+v", res)
 	}
 }
@@ -382,6 +382,183 @@ func Test13_CreateUser(t *testing.T) {
 
 	if res.Status != "success" || res.User.Username != "nuevo_tecnico" {
 		t.Errorf("Respuesta de creación de usuario inesperada: %+v", res)
+	}
+}
+
+func Test14_UpdateUser(t *testing.T) {
+	router := setupTestRouter()
+
+	body := domain.CreateUserRequest{
+		Name:      "Carlos Gómez Editado",
+		RoleTitle: "Super Técnico",
+		Cargo:     "Jefe Técnico",
+		Area:      "Mantenimiento Central",
+	}
+	jsonBody, _ := json.Marshal(body)
+
+	req, _ := http.NewRequest("PUT", "/v1/auth/users/usr-tecnico", bytes.NewBuffer(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("Esperado status 200 OK, obtenido %d. Cuerpo: %s", rr.Code, rr.Body.String())
+	}
+
+	var user domain.User
+	if err := json.Unmarshal(rr.Body.Bytes(), &user); err != nil {
+		t.Fatalf("Error deserializando respuesta: %v", err)
+	}
+
+	if user.Name != "Carlos Gómez Editado" || user.RoleTitle != "Super Técnico" {
+		t.Errorf("Usuario no actualizado correctamente: %+v", user)
+	}
+}
+
+func Test15_DeleteUser(t *testing.T) {
+	router := setupTestRouter()
+
+	req, _ := http.NewRequest("DELETE", "/v1/auth/users/usr-colaborador", nil)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("Esperado status 200 OK, obtenido %d. Cuerpo: %s", rr.Code, rr.Body.String())
+	}
+
+	var res domain.GenericResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
+		t.Fatalf("Error deserializando respuesta: %v", err)
+	}
+
+	if res.Status != "success" {
+		t.Errorf("Respuesta de eliminación inesperada: %+v", res)
+	}
+}
+
+func Test16_CreateOrderWithCustomStatus(t *testing.T) {
+	router := setupTestRouter()
+
+	body := domain.CreateOrderRequest{
+		ApplicantName: "Marta Gómez",
+		Priority:      "ALTA",
+		Location:      "Generador",
+		FailureType:   "General / Estructural",
+		Description:   "Ruido en generador principal",
+		Status:        "REJECTED",
+	}
+	jsonBody, _ := json.Marshal(body)
+
+	req, _ := http.NewRequest("POST", "/v1/orders", bytes.NewBuffer(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("Esperado status 201 Created, obtenido %d. Cuerpo: %s", rr.Code, rr.Body.String())
+	}
+
+	var res domain.CreateOrderResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
+		t.Fatalf("Error deserializando respuesta: %v", err)
+	}
+
+	// Verificar la orden por ID
+	reqGet, _ := http.NewRequest("GET", "/v1/orders/"+res.ID, nil)
+	rrGet := httptest.NewRecorder()
+	router.ServeHTTP(rrGet, reqGet)
+
+	var createdOrder domain.Order
+	_ = json.Unmarshal(rrGet.Body.Bytes(), &createdOrder)
+
+	if createdOrder.Status != "REJECTED" {
+		t.Errorf("Estado de orden esperado 'REJECTED', obtenido '%s'", createdOrder.Status)
+	}
+}
+
+func Test17_UpdateOrder(t *testing.T) {
+	router := setupTestRouter()
+
+	opName := "Juan Operador"
+	body := domain.UpdateOrderRequest{
+		ApplicantName: "Nuevo Solicitante",
+		Priority:      "BAJA",
+		Location:      "Azotea",
+		FailureType:   "General / Estructural",
+		Description:   "Descripción actualizada de la prueba",
+		Observations:  "Observación actualizada",
+		Status:        "RESOLVED",
+		OperatorName:  &opName,
+	}
+	jsonBody, _ := json.Marshal(body)
+
+	req, _ := http.NewRequest("PUT", "/v1/orders/2588", bytes.NewBuffer(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("Esperado status 200 OK, obtenido %d. Cuerpo: %s", rr.Code, rr.Body.String())
+	}
+
+	var updatedOrder domain.Order
+	if err := json.Unmarshal(rr.Body.Bytes(), &updatedOrder); err != nil {
+		t.Fatalf("Error deserializando respuesta: %v", err)
+	}
+
+	if updatedOrder.Status != "RESOLVED" || updatedOrder.Location != "Azotea" || updatedOrder.ApplicantName != "Nuevo Solicitante" {
+		t.Errorf("Orden no actualizada correctamente: %+v", updatedOrder)
+	}
+}
+
+func Test18_GetFiltersWithRejectedAndNewLocations(t *testing.T) {
+	router := setupTestRouter()
+
+	req, _ := http.NewRequest("GET", "/v1/filters", nil)
+	rr := httptest.NewRecorder()
+	router.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("Esperado status 200, obtenido %d", rr.Code)
+	}
+
+	var res domain.FiltersResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &res); err != nil {
+		t.Fatalf("Error deserializando respuesta: %v", err)
+	}
+
+	hasRejected := false
+	for _, opt := range res.StatusOptions {
+		if opt.Value == "REJECTED" && opt.Label == "Rechazada" {
+			hasRejected = true
+			break
+		}
+	}
+
+	if !hasRejected {
+		t.Errorf("No se encontró el estado REJECTED en StatusOptions")
+	}
+
+	expectedLocations := map[string]bool{
+		"Generador":        false,
+		"Azotea":           false,
+		"Sala de calderas": false,
+		"Sala de bombas":   false,
+	}
+
+	for _, opt := range res.LocationOptions {
+		if _, ok := expectedLocations[opt.Value]; ok {
+			expectedLocations[opt.Value] = true
+		}
+	}
+
+	for loc, found := range expectedLocations {
+		if !found {
+			t.Errorf("Ubicación esperada '%s' no encontrada en LocationOptions", loc)
+		}
 	}
 }
 

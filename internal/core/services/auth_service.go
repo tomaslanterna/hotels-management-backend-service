@@ -28,7 +28,7 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 		return nil, errors.New("credenciales inválidas: el usuario no existe")
 	}
 
-	token := "mock-jwt-token-sigema-123456"
+	token := "mock-jwt-token-" + user.ID
 
 	return &domain.LoginResponse{
 		Token: token,
@@ -51,7 +51,7 @@ func (s *authService) GetAuthenticatedUser(ctx context.Context, userID string) (
 
 func (s *authService) UpdateProfile(ctx context.Context, userID string, req domain.UpdateProfileRequest) (*domain.GenericResponse, error) {
 	if userID == "" {
-		userID = "usr-1"
+		userID = "usr-admin"
 	}
 
 	_, err := s.userRepo.UpdateProfile(ctx, userID, req.Name, req.AvatarURL)
@@ -81,6 +81,20 @@ func (s *authService) CreateUser(ctx context.Context, req domain.CreateUserReque
 		Message: "Usuario creado exitosamente",
 		User:    *user,
 	}, nil
+}
+
+func (s *authService) UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error) {
+	if id == "" {
+		return nil, errors.New("se requiere el ID del usuario")
+	}
+	return s.userRepo.UpdateUser(ctx, id, req)
+}
+
+func (s *authService) DeleteUser(ctx context.Context, id string) error {
+	if id == "" {
+		return errors.New("se requiere el ID del usuario")
+	}
+	return s.userRepo.DeleteUser(ctx, id)
 }
 
 func (s *authService) GetUsers(ctx context.Context) ([]domain.User, error) {

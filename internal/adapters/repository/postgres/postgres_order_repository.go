@@ -137,12 +137,17 @@ func (r *orderRepository) Create(ctx context.Context, req domain.CreateOrderRequ
 		operatorVal = *req.OperatorName
 	}
 
+	status := req.Status
+	if status == "" {
+		status = "PENDING"
+	}
+
 	query := `
 		INSERT INTO orders (id, created_at, applicant_name, priority, location, status, description, observations, failure_type, photo_base64, operator_name)
-		VALUES ($1, $2, $3, $4, $5, 'PENDING', $6, $7, $8, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		RETURNING id, created_at, applicant_name, priority, location, status, description, observations, failure_type, photo_base64, operator_name;
 	`
-	row := r.db.QueryRowContext(ctx, query, newID, nowISO, req.ApplicantName, req.Priority, req.Location, req.Description, req.Observations, req.FailureType, photoVal, operatorVal)
+	row := r.db.QueryRowContext(ctx, query, newID, nowISO, req.ApplicantName, req.Priority, req.Location, status, req.Description, req.Observations, req.FailureType, photoVal, operatorVal)
 
 	var o domain.Order
 	var photo, op sql.NullString
@@ -189,6 +194,97 @@ func (r *orderRepository) UpdateStatus(ctx context.Context, id string, status st
 			return nil, errors.New("orden no encontrada")
 		}
 		return nil, fmt.Errorf("error actualizando estado de orden en PostgreSQL: %w", err)
+	}
+
+	if photo.Valid {
+		p := photo.String
+		o.PhotoBase64 = &p
+	}
+	if op.Valid {
+		opStr := op.String
+		o.OperatorName = &opStr
+	}
+
+	return &o, nil
+}
+
+func (r *orderRepository) UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error) {
+	existing, err := r.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.ApplicantName != "" {
+		existing.ApplicantName = req.ApplicantName
+	}
+	if req.Priority != "" {
+		existing.Priority = req.Priority
+	}
+	if req.Location != "" {
+		existing.Location = req.Location
+	}
+	if req.FailureType != "" {
+		existing.FailureType = req.FailureType
+	}
+	if req.Description != "" {
+		existing.Description = req.Description
+	}
+	if req.Observations != "" {
+		existing.Observations = req.Observations
+	}
+	if req.Status != "" {
+		existing.Status = req.Status
+	}
+	if req.OperatorName != nil {
+		existing.OperatorName = req.OperatorName
+	}
+
+	var photoVal interface{} = nil
+	if existing.PhotoBase64 != nil {
+		photoVal = *existing.PhotoBase64
+	}
+
+	var operatorVal interface{} = nil
+	if existing.OperatorName != nil {
+		operatorVal = *existing.OperatorName
+	}
+
+	query := `
+		UPDATE orders
+		SET applicant_name = $1,
+		    priority = $2,
+		    location = $3,
+		    failure_type = $4,
+		    description = $5,
+		    observations = $6,
+		    status = $7,
+		    operator_name = $8,
+		    photo_base64 = $9
+		WHERE id = $10
+		RETURNING id, created_at, applicant_name, priority, location, status, description, observations, failure_type, photo_base64, operator_name;
+	`
+	row := r.db.QueryRowContext(ctx, query,
+		existing.ApplicantName,
+		existing.Priority,
+		existing.Location,
+		existing.FailureType,
+		existing.Description,
+		existing.Observations,
+		existing.Status,
+		operatorVal,
+		photoVal,
+		id,
+	)
+
+	var o domain.Order
+	var photo, op sql.NullString
+	err = row.Scan(
+		&o.ID, &o.CreatedAt, &o.ApplicantName, &o.Priority, &o.Location,
+		&o.Status, &o.Description, &o.Observations, &o.FailureType,
+		&photo, &op,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("error actualizando orden en PostgreSQL: %w", err)
 	}
 
 	if photo.Valid {

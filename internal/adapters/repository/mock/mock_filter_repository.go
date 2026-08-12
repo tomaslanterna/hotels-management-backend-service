@@ -19,6 +19,7 @@ func (r *filterRepository) GetFilters(ctx context.Context) (*domain.FiltersRespo
 			{Value: "PENDING", Label: "Pendiente"},
 			{Value: "IN_PROGRESS", Label: "En Proceso"},
 			{Value: "RESOLVED", Label: "Resuelta"},
+			{Value: "REJECTED", Label: "Rechazada"},
 		},
 		PriorityOptions: []domain.Option{
 			{Value: "ALTA", Label: "Alta"},
@@ -34,6 +35,10 @@ func (r *filterRepository) GetFilters(ctx context.Context) (*domain.FiltersRespo
 			{Value: "Bar", Label: "Bar"},
 			{Value: "Recepción", Label: "Recepción"},
 			{Value: "Sala de eventos", Label: "Sala de eventos"},
+			{Value: "Generador", Label: "Generador"},
+			{Value: "Azotea", Label: "Azotea"},
+			{Value: "Sala de calderas", Label: "Sala de calderas"},
+			{Value: "Sala de bombas", Label: "Sala de bombas"},
 		},
 		FailureTypeOptions: []domain.Option{
 			{Value: "Baño y Fontanería", Label: "Baño y Fontanería"},
