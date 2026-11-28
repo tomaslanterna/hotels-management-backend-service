@@ -41,9 +41,9 @@ func main() {
 	// 2. Inicialización de Servicios (Lógica de Negocio / Casos de Uso)
 	authService := services.NewAuthService(userRepo)
 	filterService := services.NewFilterService(filterRepo)
-	orderService := services.NewOrderService(orderRepo)
-	reportService := services.NewReportService(reportRepo, orderRepo)
 	notificationService := services.NewNotificationService(notificationRepo)
+	orderService := services.NewOrderService(orderRepo, notificationService)
+	reportService := services.NewReportService(reportRepo, orderRepo)
 
 	// 3. Inicialización de Handlers HTTP (Adaptadores Primarios)
 	authHandler := handlers.NewAuthHandler(authService)

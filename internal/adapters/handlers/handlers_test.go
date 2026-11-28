@@ -22,9 +22,9 @@ func setupTestRouter() http.Handler {
 
 	authService := services.NewAuthService(userRepo)
 	filterService := services.NewFilterService(filterRepo)
-	orderService := services.NewOrderService(orderRepo)
-	reportService := services.NewReportService(reportRepo, orderRepo)
 	notificationService := services.NewNotificationService(notificationRepo)
+	orderService := services.NewOrderService(orderRepo, notificationService)
+	reportService := services.NewReportService(reportRepo, orderRepo)
 
 	authHandler := handlers.NewAuthHandler(authService)
 	filterHandler := handlers.NewFilterHandler(filterService)
@@ -561,4 +561,84 @@ func Test18_GetFiltersWithRejectedAndNewLocations(t *testing.T) {
 		}
 	}
 }
+
+func Test14_OrderCreationAndResolutionNotifications(t *testing.T) {
+	router := setupTestRouter()
+
+	// 1. Suscribir técnico
+	techSub := domain.SubscribeNotificationRequest{
+		Token:      "fcm-token-carlos-gomez",
+		UserID:     "usr-tecnico",
+		UserName:   "Carlos Gómez",
+		UserRole:   "TECHNICIAN",
+		UserGroup:  "TECHNICIAN",
+		DeviceType: "android",
+	}
+	techBody, _ := json.Marshal(techSub)
+	req1, _ := http.NewRequest("POST", "/v1/notifications/subscribe", bytes.NewBuffer(techBody))
+	req1.Header.Set("Content-Type", "application/json")
+	rr1 := httptest.NewRecorder()
+	router.ServeHTTP(rr1, req1)
+	if rr1.Code != http.StatusOK {
+		t.Fatalf("Error al suscribir técnico, status: %d", rr1.Code)
+	}
+
+	// 2. Suscribir solicitante
+	appSub := domain.SubscribeNotificationRequest{
+		Token:      "fcm-token-ana-lopez",
+		UserID:     "usr-colaborador",
+		UserName:   "Ana López",
+		UserRole:   "APPLICANT",
+		UserGroup:  "APPLICANT",
+		DeviceType: "android",
+	}
+	appBody, _ := json.Marshal(appSub)
+	req2, _ := http.NewRequest("POST", "/v1/notifications/subscribe", bytes.NewBuffer(appBody))
+	req2.Header.Set("Content-Type", "application/json")
+	rr2 := httptest.NewRecorder()
+	router.ServeHTTP(rr2, req2)
+	if rr2.Code != http.StatusOK {
+		t.Fatalf("Error al suscribir solicitante, status: %d", rr2.Code)
+	}
+
+	// 3. Crear orden asignada al técnico Carlos Gómez
+	opName := "Carlos Gómez"
+	orderReq := domain.CreateOrderRequest{
+		ApplicantName: "Ana López",
+		Priority:      "HIGH",
+		Location:      "Habitación 302",
+		FailureType:   "Sanitario",
+		Description:   "Pérdida de agua en bacha",
+		OperatorName:  &opName,
+	}
+	orderBody, _ := json.Marshal(orderReq)
+	req3, _ := http.NewRequest("POST", "/v1/orders", bytes.NewBuffer(orderBody))
+	req3.Header.Set("Content-Type", "application/json")
+	rr3 := httptest.NewRecorder()
+	router.ServeHTTP(rr3, req3)
+	if rr3.Code != http.StatusCreated {
+		t.Fatalf("Esperado status 201 en creación de orden, obtenido %d", rr3.Code)
+	}
+
+	var created domain.CreateOrderResponse
+	_ = json.Unmarshal(rr3.Body.Bytes(), &created)
+	if created.ID == "" {
+		t.Fatalf("ID de orden vacía")
+	}
+
+	// 4. Actualizar estado a RESOLVED
+	updateReq := domain.UpdateOrderStatusRequest{
+		Status:       "RESOLVED",
+		OperatorName: "Carlos Gómez",
+	}
+	updateBody, _ := json.Marshal(updateReq)
+	req4, _ := http.NewRequest("PATCH", "/v1/orders/"+created.ID+"/status", bytes.NewBuffer(updateBody))
+	req4.Header.Set("Content-Type", "application/json")
+	rr4 := httptest.NewRecorder()
+	router.ServeHTTP(rr4, req4)
+	if rr4.Code != http.StatusOK {
+		t.Fatalf("Esperado status 200 en actualización a RESOLVED, obtenido %d", rr4.Code)
+	}
+}
+
 

@@ -71,10 +71,18 @@ func InitSchemaAndSeed(db *sql.DB) error {
 		);`,
 		`CREATE TABLE IF NOT EXISTS push_subscriptions (
 			id SERIAL PRIMARY KEY,
-			token TEXT NOT NULL,
-			device_type VARCHAR(50) NOT NULL DEFAULT 'web',
+			token TEXT NOT NULL UNIQUE,
+			user_id VARCHAR(64) DEFAULT '',
+			user_name VARCHAR(255) DEFAULT '',
+			user_role VARCHAR(50) DEFAULT '',
+			user_group VARCHAR(50) DEFAULT '',
+			device_type VARCHAR(50) NOT NULL DEFAULT 'android',
 			created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);`,
+		`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS user_id VARCHAR(64) DEFAULT '';`,
+		`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS user_name VARCHAR(255) DEFAULT '';`,
+		`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS user_role VARCHAR(50) DEFAULT '';`,
+		`ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS user_group VARCHAR(50) DEFAULT '';`,
 	}
 
 	for _, query := range schemaQueries {

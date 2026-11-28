@@ -9,12 +9,14 @@ import (
 )
 
 type orderService struct {
-	orderRepo ports.OrderRepository
+	orderRepo           ports.OrderRepository
+	notificationService ports.NotificationService
 }
 
-func NewOrderService(orderRepo ports.OrderRepository) ports.OrderService {
+func NewOrderService(orderRepo ports.OrderRepository, notificationService ports.NotificationService) ports.OrderService {
 	return &orderService{
-		orderRepo: orderRepo,
+		orderRepo:           orderRepo,
+		notificationService: notificationService,
 	}
 }
 
@@ -48,6 +50,13 @@ func (s *orderService) CreateOrder(ctx context.Context, req domain.CreateOrderRe
 		return nil, err
 	}
 
+	// Disparo asíncrono de notificación Push a técnico o grupo
+	if s.notificationService != nil && order != nil {
+		go func(createdOrder domain.Order) {
+			_ = s.notificationService.NotifyNewOrder(context.Background(), createdOrder)
+		}(*order)
+	}
+
 	return &domain.CreateOrderResponse{
 		Status:  "success",
 		ID:      order.ID,
@@ -63,9 +72,16 @@ func (s *orderService) UpdateOrderStatus(ctx context.Context, id string, req dom
 		return nil, errors.New("el nuevo estado es requerido")
 	}
 
-	_, err := s.orderRepo.UpdateStatus(ctx, id, req.Status, req.OperatorName)
+	updatedOrder, err := s.orderRepo.UpdateStatus(ctx, id, req.Status, req.OperatorName)
 	if err != nil {
 		return nil, err
+	}
+
+	// Disparo asíncrono de notificación Push al solicitante cuando se resuelve la orden
+	if req.Status == "RESOLVED" && s.notificationService != nil && updatedOrder != nil {
+		go func(resolvedOrder domain.Order) {
+			_ = s.notificationService.NotifyOrderResolved(context.Background(), resolvedOrder)
+		}(*updatedOrder)
 	}
 
 	return &domain.GenericResponse{

@@ -36,4 +36,6 @@ type ReportService interface {
 
 type NotificationService interface {
 	Subscribe(ctx context.Context, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error)
+	NotifyNewOrder(ctx context.Context, order domain.Order) error
+	NotifyOrderResolved(ctx context.Context, order domain.Order) error
 }

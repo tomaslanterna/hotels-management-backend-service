@@ -35,4 +35,7 @@ type ReportRepository interface {
 
 type NotificationRepository interface {
 	SaveSubscription(ctx context.Context, req domain.SubscribeNotificationRequest) error
+	GetTokensByUserID(ctx context.Context, userID string) ([]string, error)
+	GetTokensByUserName(ctx context.Context, userName string) ([]string, error)
+	GetTokensByRoleOrGroup(ctx context.Context, roleOrGroup string) ([]string, error)
 }
