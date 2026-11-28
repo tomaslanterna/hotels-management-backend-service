@@ -67,7 +67,7 @@ func (r *notificationRepository) GetTokensByUserName(ctx context.Context, userNa
 
 	var tokens []string
 	for _, sub := range r.subscriptions {
-		if strings.EqualFold(sub.UserName, userName) {
+		if strings.EqualFold(sub.UserName, userName) || strings.EqualFold(sub.UserID, userName) {
 			tok := sub.Token
 			if tok == "" {
 				tok = sub.Endpoint

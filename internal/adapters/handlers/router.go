@@ -23,9 +23,18 @@ func NewRouter(cfg RouterConfig) http.Handler {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
-	// Configuración de CORS para Next.js (http://localhost:3000)
+	// Configuración de CORS universal (Next.js, Vercel, Capacitor, Mobile)
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"http://localhost:3000", "http://127.0.0.1:3000", "*"},
+		AllowedOrigins: []string{
+			"http://localhost:3000",
+			"http://127.0.0.1:3000",
+			"https://hotels-management-web-app.vercel.app",
+			"https://*.vercel.app",
+			"capacitor://localhost",
+			"http://localhost",
+			"https://*",
+			"http://*",
+		},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
 		ExposedHeaders:   []string{"Link"},

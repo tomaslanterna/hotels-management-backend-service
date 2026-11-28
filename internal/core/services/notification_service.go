@@ -115,7 +115,11 @@ func (s *notificationService) NotifyNewOrder(ctx context.Context, order domain.O
 	}
 
 	if len(tokens) == 0 {
-		log.Printf("ℹ️ [NOTIFICACIONES] No hay tokens registrados para la orden %s (Operador: %v)", order.ID, order.OperatorName)
+		opName := "Sin asignar"
+	if order.OperatorName != nil && *order.OperatorName != "" {
+		opName = *order.OperatorName
+	}
+	log.Printf("ℹ️ [NOTIFICACIONES] No hay tokens registrados para la orden %s (Operador: %s)", order.ID, opName)
 		return nil
 	}
 
