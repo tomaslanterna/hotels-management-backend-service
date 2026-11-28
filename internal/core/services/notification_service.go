@@ -86,9 +86,11 @@ func (s *notificationService) Subscribe(ctx context.Context, req domain.Subscrib
 
 	err := s.notificationRepo.SaveSubscription(ctx, req)
 	if err != nil {
+		log.Printf("❌ [PUSH SUBSCRIBE ERROR] Falló guardar suscripción en DB: %v (User: %s, Role: %s)", err, req.UserName, req.UserRole)
 		return nil, err
 	}
 
+	log.Printf("✅ [PUSH SUBSCRIBE SUCCESS] Suscripción registrada para usuario '%s' (ID: %s, Rol: %s, Dispositivo: %s)", req.UserName, req.UserID, req.UserRole, req.DeviceType)
 	return &domain.GenericResponse{
 		Status:  "success",
 		Message: "Suscripción a notificaciones registrada exitosamente",
