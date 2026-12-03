@@ -87,3 +87,18 @@ type ConsumptionService interface {
 	// Create devuelve created=false si la lectura ya existía (reintento).
 	Create(ctx context.Context, p domain.Principal, req domain.CreateConsumptionReadingRequest) (*domain.ConsumptionReading, bool, error)
 }
+
+type LogbookService interface {
+	List(ctx context.Context, p domain.Principal, f LogbookQuery, q domain.PageQuery) (domain.Page[domain.LogbookEntry], error)
+	Get(ctx context.Context, p domain.Principal, id string) (*domain.LogbookEntry, error)
+	// Create devuelve created=false si la novedad ya existía (reintento).
+	Create(ctx context.Context, p domain.Principal, req domain.CreateLogbookEntryRequest) (*domain.LogbookEntry, bool, error)
+	Resolve(ctx context.Context, p domain.Principal, id string, req domain.ResolveLogbookEntryRequest) (*domain.LogbookEntry, error)
+	AddPhoto(ctx context.Context, p domain.Principal, id string, data []byte) (*domain.Attachment, error)
+}
+
+// LogbookQuery son los filtros tal como llegan en la query (?sector=&sectorId=&pending=&from=&to=).
+type LogbookQuery struct {
+	Sector, SectorID, From, To string
+	Pending                    *bool
+}

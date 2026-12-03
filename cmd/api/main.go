@@ -121,6 +121,10 @@ func run() error {
 		ControlHandler:      handlers.NewControlHandler(controlService),
 		ConsumptionHandler: handlers.NewConsumptionHandler(services.NewConsumptionService(
 			postgres.NewConsumptionRepository(db), hotelRepo, nil)),
+		LogbookHandler: handlers.NewLogbookHandler(services.NewLogbookService(services.LogbookDeps{
+			Entries: postgres.NewLogbookRepository(db), Catalogs: catalogRepo, Hotels: hotelRepo,
+			Attachments: attachmentRepo, Storage: fileStorage,
+		})),
 	})
 
 	server := &http.Server{

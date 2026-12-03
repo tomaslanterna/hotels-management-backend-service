@@ -21,6 +21,7 @@ type RouterConfig struct {
 	NotificationHandler *NotificationHandler
 	ControlHandler      *ControlHandler
 	ConsumptionHandler  *ConsumptionHandler
+	LogbookHandler      *LogbookHandler
 }
 
 func NewRouter(cfg RouterConfig) http.Handler {
@@ -110,6 +111,13 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Get("/consumption-readings/latest", cfg.ConsumptionHandler.Latest)
 			r.Get("/consumption-readings/{id}", cfg.ConsumptionHandler.Get)
 			r.Post("/consumption-readings", cfg.ConsumptionHandler.Create)
+
+			// Libro de novedades
+			r.Get("/logbook", cfg.LogbookHandler.List)
+			r.Get("/logbook/{id}", cfg.LogbookHandler.Get)
+			r.Post("/logbook", cfg.LogbookHandler.Create)
+			r.Patch("/logbook/{id}/resolve", cfg.LogbookHandler.Resolve)
+			r.Post("/logbook/{id}/attachments", cfg.LogbookHandler.UploadPhoto)
 
 			// Reportes
 			r.Get("/reports/summary", cfg.ReportHandler.GetSummary)

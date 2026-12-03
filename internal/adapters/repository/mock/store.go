@@ -50,6 +50,7 @@ type Store struct {
 	subs     map[string]domain.PushSubscription
 	ctl      controlData
 	cons     consumptionData
+	logbook  map[string]*logbookRow
 }
 
 var defaultSectors = []string{
@@ -74,6 +75,7 @@ func NewStore(passwordHash string) *Store {
 		orders:   map[string]*orderRow{},
 		counters: map[string]int{},
 		subs:     map[string]domain.PushSubscription{},
+		logbook:  map[string]*logbookRow{},
 	}
 	created := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	city := "Montevideo"

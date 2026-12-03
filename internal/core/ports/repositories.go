@@ -119,3 +119,15 @@ type ConsumptionRepository interface {
 	// ya hay otra lectura para esa fecha).
 	Create(ctx context.Context, r domain.NewConsumptionReading, check func(prev, next map[string]domain.MeterNeighbor) error) (created bool, err error)
 }
+
+type LogbookRepository interface {
+	// List ordena de la más nueva a la más vieja (occurred_at, id).
+	List(ctx context.Context, hotelID string, f domain.LogbookFilter, q domain.PageQuery) (domain.Page[domain.LogbookEntry], error)
+	Get(ctx context.Context, hotelID, id string) (*domain.LogbookEntry, error)
+	// Create es idempotente por id (created=false si ya existía en el hotel;
+	// Conflict si el id es de otro hotel).
+	Create(ctx context.Context, e domain.NewLogbookEntry) (created bool, err error)
+	// Resolve cierra una novedad pendiente (Conflict NOT_PENDING si no lo está).
+	Resolve(ctx context.Context, hotelID, id, userID string, at time.Time, note *string) error
+	CountPending(ctx context.Context, hotelID string) (int, error)
+}
