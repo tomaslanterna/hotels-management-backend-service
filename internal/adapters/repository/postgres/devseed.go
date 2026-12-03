@@ -24,7 +24,10 @@ func RunDevSeed(ctx context.Context, db *sql.DB, hash func(string) (string, erro
 	}
 	defer tx.Rollback()
 
-	hotels := []struct{ id, name, slug, city string; rooms int }{
+	hotels := []struct {
+		id, name, slug, city string
+		rooms                int
+	}{
 		{"11111111-1111-4111-8111-111111111111", "Hotel Demo Centro", "demo-centro", "Montevideo", 92},
 		{"22222222-2222-4222-8222-222222222222", "Hotel Demo Playa", "demo-playa", "Punta del Este", 40},
 	}

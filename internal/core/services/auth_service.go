@@ -2,102 +2,183 @@ package services
 
 import (
 	"context"
-	"errors"
+	"strings"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
 )
 
 type authService struct {
-	userRepo ports.UserRepository
+	users  ports.UserRepository
+	hotels ports.HotelRepository
+	hasher ports.PasswordHasher
+	tokens ports.TokenService
 }
 
-func NewAuthService(userRepo ports.UserRepository) ports.AuthService {
-	return &authService{
-		userRepo: userRepo,
-	}
+func NewAuthService(users ports.UserRepository, hotels ports.HotelRepository, hasher ports.PasswordHasher, tokens ports.TokenService) ports.AuthService {
+	return &authService{users: users, hotels: hotels, hasher: hasher, tokens: tokens}
 }
+
+var errBadCredentials = domain.Unauthorized("INVALID_CREDENTIALS", "usuario o contraseña incorrectos")
 
 func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*domain.LoginResponse, error) {
-	if req.Username == "" || req.Password == "" {
-		return nil, errors.New("debe proporcionar usuario y contraseña")
+	username := strings.TrimSpace(req.Username)
+	if username == "" || req.Password == "" {
+		return nil, domain.Validation("ingresá usuario y contraseña")
 	}
-
-	user, err := s.userRepo.GetByUsername(ctx, req.Username)
-	if err != nil {
-		return nil, errors.New("credenciales inválidas: el usuario no existe")
+	creds, err := s.users.FindForLogin(ctx, username)
+	if err != nil && !domain.IsKind(err, domain.KindNotFound) {
+		return nil, err
 	}
-
-	token := "mock-jwt-token-" + user.ID
-
-	return &domain.LoginResponse{
-		Token: token,
-		User:  *user,
-	}, nil
+	if creds == nil {
+		s.hasher.Compare("", req.Password) // mismo tiempo de respuesta que un usuario existente
+		return nil, errBadCredentials
+	}
+	if !s.hasher.Compare(creds.PasswordHash, req.Password) || !creds.Active {
+		return nil, errBadCredentials
+	}
+	if err := s.checkHotelActive(ctx, creds.User); err != nil {
+		return nil, err
+	}
+	return s.session(creds.User)
 }
 
-func (s *authService) GetAuthenticatedUser(ctx context.Context, userID string) (*domain.User, error) {
-	if userID == "" {
-		userID = "usr-admin"
+func (s *authService) session(u domain.User) (*domain.LoginResponse, error) {
+	claims := domain.TokenClaims{UserID: u.ID, Role: u.Role, MustChangePassword: u.MustChangePassword}
+	if u.HotelID != nil {
+		claims.HotelID = *u.HotelID
 	}
-
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		return nil, errors.New("usuario no encontrado en la base de datos")
-	}
-
-	return user, nil
-}
-
-func (s *authService) UpdateProfile(ctx context.Context, userID string, req domain.UpdateProfileRequest) (*domain.GenericResponse, error) {
-	if userID == "" {
-		userID = "usr-admin"
-	}
-
-	_, err := s.userRepo.UpdateProfile(ctx, userID, req.Name, req.AvatarURL)
+	token, exp, err := s.tokens.Issue(claims)
 	if err != nil {
 		return nil, err
 	}
-
-	return &domain.GenericResponse{
-		Status:  "success",
-		Message: "Perfil actualizado correctamente",
-	}, nil
+	return &domain.LoginResponse{Token: token, ExpiresAt: exp, MustChangePassword: u.MustChangePassword, User: u}, nil
 }
 
-func (s *authService) CreateUser(ctx context.Context, req domain.CreateUserRequest) (*domain.CreateUserResponse, error) {
-	if req.Username == "" || req.Name == "" || req.Role == "" {
-		return nil, errors.New("los campos username, name y role son obligatorios")
+func (s *authService) checkHotelActive(ctx context.Context, u domain.User) error {
+	if u.HotelID == nil {
+		return nil
 	}
+	h, err := s.hotels.GetByID(ctx, *u.HotelID)
+	if err != nil {
+		if domain.IsKind(err, domain.KindNotFound) {
+			return errBadCredentials
+		}
+		return err
+	}
+	if !h.Active {
+		return domain.Unauthorized("HOTEL_INACTIVE", "el hotel está desactivado")
+	}
+	return nil
+}
 
-	user, err := s.userRepo.Create(ctx, req)
+func (s *authService) Authenticate(ctx context.Context, token, hotelOverride string) (domain.Principal, error) {
+	if token == "" {
+		return domain.Principal{}, domain.Unauthorized("TOKEN_MISSING", "falta el token de sesión")
+	}
+	claims, err := s.tokens.Parse(token)
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	creds, err := s.users.GetByID(ctx, claims.UserID)
+	if err != nil {
+		if domain.IsKind(err, domain.KindNotFound) {
+			return domain.Principal{}, domain.Unauthorized("TOKEN_INVALID", "sesión inválida")
+		}
+		return domain.Principal{}, err
+	}
+	u := creds.User
+	if !u.Active {
+		return domain.Principal{}, domain.Unauthorized("USER_INACTIVE", "el usuario está desactivado")
+	}
+	// El hotel y el rol salen de la base (no del token): un cambio de rol o de
+	// hotel aplica en el próximo request.
+	if err := s.checkHotelActive(ctx, u); err != nil {
+		return domain.Principal{}, err
+	}
+	p := domain.Principal{UserID: u.ID, Role: u.Role, MustChangePassword: u.MustChangePassword}
+	if u.HotelID != nil {
+		p.HotelID = *u.HotelID
+	}
+	if hotelOverride = strings.TrimSpace(hotelOverride); hotelOverride != "" && u.Role == domain.RoleSuperAdmin {
+		h, err := s.hotels.GetByID(ctx, hotelOverride)
+		if err != nil {
+			if domain.IsKind(err, domain.KindNotFound) {
+				return domain.Principal{}, domain.NotFound("hotel no encontrado")
+			}
+			return domain.Principal{}, err
+		}
+		p.HotelID = h.ID
+	}
+	return p, nil
+}
+
+func (s *authService) Me(ctx context.Context, p domain.Principal) (*domain.MeResponse, error) {
+	creds, err := s.users.GetByID(ctx, p.UserID)
 	if err != nil {
 		return nil, err
 	}
-
-	return &domain.CreateUserResponse{
-		Status:  "success",
-		ID:      user.ID,
-		Message: "Usuario creado exitosamente",
-		User:    *user,
-	}, nil
-}
-
-func (s *authService) UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error) {
-	if id == "" {
-		return nil, errors.New("se requiere el ID del usuario")
+	resp := &domain.MeResponse{User: creds.User}
+	if p.HotelID != "" {
+		h, err := s.hotels.GetByID(ctx, p.HotelID)
+		if err != nil {
+			return nil, err
+		}
+		sum := h.Summary()
+		resp.Hotel = &sum
 	}
-	return s.userRepo.UpdateUser(ctx, id, req)
+	return resp, nil
 }
 
-func (s *authService) DeleteUser(ctx context.Context, id string) error {
-	if id == "" {
-		return errors.New("se requiere el ID del usuario")
+func (s *authService) ChangePassword(ctx context.Context, p domain.Principal, req domain.ChangePasswordRequest) (*domain.LoginResponse, error) {
+	if req.CurrentPassword == "" {
+		return nil, domain.FieldError("currentPassword", "ingresá tu contraseña actual")
 	}
-	return s.userRepo.DeleteUser(ctx, id)
+	if err := domain.ValidatePassword("newPassword", req.NewPassword); err != nil {
+		return nil, err
+	}
+	if req.NewPassword == req.CurrentPassword {
+		return nil, domain.FieldError("newPassword", "la contraseña nueva tiene que ser distinta de la actual")
+	}
+	creds, err := s.users.GetByID(ctx, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if !s.hasher.Compare(creds.PasswordHash, req.CurrentPassword) {
+		return nil, &domain.Error{Kind: domain.KindValidation, Field: "currentPassword", Code: "INVALID_CURRENT_PASSWORD", Message: "la contraseña actual no es correcta"}
+	}
+	hash, err := s.hasher.Hash(req.NewPassword)
+	if err != nil {
+		return nil, err
+	}
+	no := false
+	u, err := s.users.UpdateSelf(ctx, p.UserID, domain.UserPatch{PasswordHash: &hash, MustChangePassword: &no})
+	if err != nil {
+		return nil, err
+	}
+	return s.session(*u)
 }
 
-func (s *authService) GetUsers(ctx context.Context) ([]domain.User, error) {
-	return s.userRepo.GetAll(ctx)
+func (s *authService) UpdateProfile(ctx context.Context, p domain.Principal, req domain.UpdateProfileRequest) (*domain.User, error) {
+	var patch domain.UserPatch
+	if name := strings.TrimSpace(req.Name); name != "" {
+		if len(name) > 255 {
+			return nil, domain.FieldError("name", "el nombre es demasiado largo")
+		}
+		patch.Name = &name
+	}
+	if avatar := strings.TrimSpace(req.AvatarURL); avatar != "" {
+		if err := validateAvatarURL(avatar); err != nil {
+			return nil, err
+		}
+		patch.AvatarURL = &avatar
+	}
+	return s.users.UpdateSelf(ctx, p.UserID, patch)
 }
 
+func validateAvatarURL(u string) error {
+	if len(u) > 2048 || !(strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) {
+		return domain.FieldError("avatarUrl", "la URL del avatar tiene que empezar con https://")
+	}
+	return nil
+}

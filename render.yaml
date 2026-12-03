@@ -6,3 +6,18 @@ services:
     buildCommand: go build -o sigema-api ./cmd/api
     startCommand: ./sigema-api
     healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET            # al menos 32 caracteres aleatorios
+        sync: false
+      - key: JWT_TTL               # duración del token (por defecto 12h)
+        value: 12h
+      - key: CORS_ALLOWED_ORIGINS  # orígenes del front separados por coma
+        sync: false
+      - key: FIREBASE_CREDENTIALS_JSON
+        sync: false
+      - key: FIREBASE_STORAGE_BUCKET
+        sync: false

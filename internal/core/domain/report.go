@@ -33,4 +33,3 @@ type SectorDistribution struct {
 	Count      int    `json:"count"`
 	Percentage int    `json:"percentage"`
 }
-

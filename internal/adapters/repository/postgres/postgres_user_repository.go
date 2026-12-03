@@ -3,9 +3,9 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
-	"time"
+	"strings"
+
+	"github.com/lib/pq"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -19,192 +19,174 @@ func NewUserRepository(db *sql.DB) ports.UserRepository {
 	return &userRepository{db: db}
 }
 
-func (r *userRepository) GetByUsername(ctx context.Context, username string) (*domain.User, error) {
-	query := `SELECT id, name, username, role, role_title, cargo, avatar_url, area FROM users WHERE LOWER(username) = LOWER($1);`
-	row := r.db.QueryRowContext(ctx, query, username)
+const userCols = `id, hotel_id, name, username, role, role_title, cargo, avatar_url, area, active, must_change_password, created_at`
 
-	var u domain.User
-	err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, errors.New("usuario no encontrado")
-		}
-		return nil, fmt.Errorf("error obteniendo usuario por username: %w", err)
+const errUserNotFound = "usuario no encontrado"
+
+func scanUser(s scanner, withHash bool) (*domain.UserCredentials, error) {
+	var u domain.UserCredentials
+	var hotel, hash sql.NullString
+	dest := []any{&u.ID, &hotel, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area, &u.Active, &u.MustChangePassword, &u.CreatedAt}
+	if withHash {
+		dest = append(dest, &hash)
 	}
-
-	return &u, nil
-}
-
-func (r *userRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
-	query := `SELECT id, name, username, role, role_title, cargo, avatar_url, area FROM users WHERE id = $1;`
-	row := r.db.QueryRowContext(ctx, query, id)
-
-	var u domain.User
-	err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, errors.New("usuario no encontrado")
-		}
-		return nil, fmt.Errorf("error obteniendo usuario por ID: %w", err)
-	}
-
-	return &u, nil
-}
-
-func (r *userRepository) UpdateProfile(ctx context.Context, id string, name string, avatarURL string) (*domain.User, error) {
-	// 1. Intentar actualizar por id o username
-	query := `
-		UPDATE users 
-		SET name = COALESCE(NULLIF($1, ''), name), 
-		    avatar_url = COALESCE(NULLIF($2, ''), avatar_url)
-		WHERE id = $3 OR username = $3
-		RETURNING id, name, username, role, role_title, cargo, avatar_url, area;
-	`
-	row := r.db.QueryRowContext(ctx, query, name, avatarURL, id)
-
-	var u domain.User
-	err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area)
-	if err != nil {
-		return nil, fmt.Errorf("error al actualizar perfil de usuario: %w", err)
-	}
-
-	return &u, nil
-}
-
-func (r *userRepository) Create(ctx context.Context, req domain.CreateUserRequest) (*domain.User, error) {
-	// Verificar si el nombre de usuario ya existe
-	var count int
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE LOWER(username) = LOWER($1);`, req.Username).Scan(&count)
-	if count > 0 {
-		return nil, fmt.Errorf("el usuario '%s' ya existe", req.Username)
-	}
-
-	id := fmt.Sprintf("usr-%d", time.Now().UnixNano()/1e6)
-
-	roleTitle := req.RoleTitle
-	if roleTitle == "" {
-		switch req.Role {
-		case "ADMIN":
-			roleTitle = "Administrador de Mantenimiento"
-		case "TECHNICIAN":
-			roleTitle = "Técnico de Mantenimiento"
-		default:
-			roleTitle = "Personal de Sector / Habitación"
-		}
-	}
-
-	cargo := req.Cargo
-	if cargo == "" {
-		switch req.Role {
-		case "ADMIN":
-			cargo = "Jefe de Mantenimiento"
-		case "TECHNICIAN":
-			cargo = "Técnico de Mantenimiento"
-		default:
-			cargo = "Gobernanta / Personal de Piso"
-		}
-	}
-
-	avatarURL := req.AvatarURL
-	if avatarURL == "" {
-		avatarURL = fmt.Sprintf("https://api.dicebear.com/7.x/avataaars/svg?seed=%s", req.Username)
-	}
-
-	area := req.Area
-	if area == "" {
-		area = "Mantenimiento General"
-	}
-
-	query := `
-		INSERT INTO users (id, name, username, role, role_title, cargo, avatar_url, area)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		RETURNING id, name, username, role, role_title, cargo, avatar_url, area;
-	`
-	row := r.db.QueryRowContext(ctx, query, id, req.Name, req.Username, req.Role, roleTitle, cargo, avatarURL, area)
-
-	var u domain.User
-	if err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area); err != nil {
-		return nil, fmt.Errorf("error al insertar usuario en PostgreSQL: %w", err)
-	}
-
-	return &u, nil
-}
-
-func (r *userRepository) UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error) {
-	existing, err := r.GetByID(ctx, id)
-	if err != nil {
+	if err := s.Scan(dest...); err != nil {
 		return nil, err
 	}
-
-	if req.Name != "" {
-		existing.Name = req.Name
-	}
-	if req.Username != "" {
-		existing.Username = req.Username
-	}
-	if req.Role != "" {
-		existing.Role = req.Role
-	}
-	if req.RoleTitle != "" {
-		existing.RoleTitle = req.RoleTitle
-	}
-	if req.Cargo != "" {
-		existing.Cargo = req.Cargo
-	}
-	if req.Area != "" {
-		existing.Area = req.Area
-	}
-	if req.AvatarURL != "" {
-		existing.AvatarURL = req.AvatarURL
-	}
-
-	query := `
-		UPDATE users
-		SET name = $1, username = $2, role = $3, role_title = $4, cargo = $5, area = $6, avatar_url = $7
-		WHERE id = $8
-		RETURNING id, name, username, role, role_title, cargo, avatar_url, area;
-	`
-	row := r.db.QueryRowContext(ctx, query, existing.Name, existing.Username, existing.Role, existing.RoleTitle, existing.Cargo, existing.Area, existing.AvatarURL, id)
-
-	var u domain.User
-	if err := row.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area); err != nil {
-		return nil, fmt.Errorf("error al actualizar usuario en PostgreSQL: %w", err)
-	}
-
+	u.HotelID = strPtr(hotel)
+	u.PasswordHash = hash.String
 	return &u, nil
 }
 
-func (r *userRepository) DeleteUser(ctx context.Context, id string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM users WHERE id = $1;`, id)
-	if err != nil {
-		return fmt.Errorf("error al eliminar usuario en PostgreSQL: %w", err)
-	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("error verificando filas eliminadas: %w", err)
-	}
-	if rows == 0 {
-		return errors.New("usuario no encontrado")
-	}
-	return nil
+func (r *userRepository) FindForLogin(ctx context.Context, username string) (*domain.UserCredentials, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT `+userCols+`, password_hash FROM users WHERE lower(username) = lower($1)`, strings.TrimSpace(username))
+	u, err := scanUser(row, true)
+	return u, wrap(mapErr(err, errUserNotFound), "buscando usuario")
 }
 
-func (r *userRepository) GetAll(ctx context.Context) ([]domain.User, error) {
-	query := `SELECT id, name, username, role, role_title, cargo, avatar_url, area FROM users ORDER BY name ASC;`
-	rows, err := r.db.QueryContext(ctx, query)
+func (r *userRepository) GetByID(ctx context.Context, id string) (*domain.UserCredentials, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT `+userCols+`, password_hash FROM users WHERE id = $1`, id)
+	u, err := scanUser(row, true)
+	return u, wrap(mapErr(err, errUserNotFound), "buscando usuario")
+}
+
+func (r *userRepository) GetInHotel(ctx context.Context, hotelID, id string) (*domain.User, error) {
+	row := r.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE hotel_id = $1 AND id = $2`, hotelID, id)
+	u, err := scanUser(row, false)
 	if err != nil {
-		return nil, fmt.Errorf("error al consultar usuarios: %w", err)
+		return nil, wrap(mapErr(err, errUserNotFound), "buscando usuario")
+	}
+	return &u.User, nil
+}
+
+func (r *userRepository) ListInHotel(ctx context.Context, hotelID string, roles []domain.Role, activeOnly bool, q domain.PageQuery) (domain.Page[domain.User], error) {
+	limit := q.LimitOr(200, 500)
+	var b setBuilder
+	where := []string{"hotel_id = " + b.arg(hotelID)}
+	if len(roles) > 0 {
+		rs := make([]string, len(roles))
+		for i, rl := range roles {
+			rs[i] = string(rl)
+		}
+		where = append(where, "role = ANY("+b.arg(pq.Array(rs))+")")
+	}
+	if activeOnly {
+		where = append(where, "active")
+	}
+	cur, err := domain.DecodeCursor(q.Cursor)
+	if err != nil {
+		return domain.Page[domain.User]{}, err
+	}
+	if cur != nil {
+		where = append(where, "(name, id) > ("+b.arg(cur.Key)+", "+b.arg(cur.ID)+")")
+	}
+	query := `SELECT ` + userCols + ` FROM users WHERE ` + strings.Join(where, " AND ") +
+		` ORDER BY name, id LIMIT ` + b.arg(limit+1)
+	rows, err := r.db.QueryContext(ctx, query, b.args...)
+	if err != nil {
+		return domain.Page[domain.User]{}, wrap(err, "listando usuarios")
 	}
 	defer rows.Close()
-
-	var users []domain.User
+	page := domain.Page[domain.User]{Items: []domain.User{}}
 	for rows.Next() {
-		var u domain.User
-		if err := rows.Scan(&u.ID, &u.Name, &u.Username, &u.Role, &u.RoleTitle, &u.Cargo, &u.AvatarURL, &u.Area); err == nil {
-			users = append(users, u)
+		u, err := scanUser(rows, false)
+		if err != nil {
+			return page, wrap(err, "leyendo usuarios")
 		}
+		page.Items = append(page.Items, u.User)
 	}
-
-	return users, nil
+	if err := rows.Err(); err != nil {
+		return page, wrap(err, "leyendo usuarios")
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		last := page.Items[limit-1]
+		page.NextCursor = domain.Cursor{Key: last.Name, ID: last.ID}.Encode()
+	}
+	return page, nil
 }
 
+func (r *userRepository) FindByNameInHotel(ctx context.Context, hotelID, name string) ([]domain.User, error) {
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+userCols+` FROM users WHERE hotel_id = $1 AND active AND lower(name) = lower($2) ORDER BY id LIMIT 10`,
+		hotelID, strings.TrimSpace(name))
+	if err != nil {
+		return nil, wrap(err, "buscando usuario por nombre")
+	}
+	defer rows.Close()
+	var out []domain.User
+	for rows.Next() {
+		u, err := scanUser(rows, false)
+		if err != nil {
+			return nil, wrap(err, "leyendo usuarios")
+		}
+		out = append(out, u.User)
+	}
+	return out, wrap(rows.Err(), "leyendo usuarios")
+}
+
+func (r *userRepository) Create(ctx context.Context, n domain.NewUser) (*domain.User, error) {
+	row := r.db.QueryRowContext(ctx, `
+		INSERT INTO users (id, hotel_id, name, username, role, role_title, cargo, avatar_url, area, password_hash, must_change_password)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING `+userCols,
+		n.ID, n.HotelID, n.Name, n.Username, n.Role, n.RoleTitle, n.Cargo, n.AvatarURL, n.Area, n.PasswordHash, n.MustChangePassword)
+	u, err := scanUser(row, false)
+	if err != nil {
+		return nil, wrap(mapErr(err, errUserNotFound), "creando usuario")
+	}
+	return &u.User, nil
+}
+
+func (r *userRepository) Update(ctx context.Context, hotelID, id string, p domain.UserPatch) (*domain.User, error) {
+	return r.update(ctx, &hotelID, id, p)
+}
+
+func (r *userRepository) UpdateSelf(ctx context.Context, id string, p domain.UserPatch) (*domain.User, error) {
+	return r.update(ctx, nil, id, p)
+}
+
+func (r *userRepository) update(ctx context.Context, hotelID *string, id string, p domain.UserPatch) (*domain.User, error) {
+	var b setBuilder
+	b.sets = append(b.sets, "updated_at = now()")
+	if p.Username != nil {
+		b.add("username", *p.Username)
+	}
+	if p.Name != nil {
+		b.add("name", *p.Name)
+	}
+	if p.Role != nil {
+		b.add("role", string(*p.Role))
+	}
+	if p.RoleTitle != nil {
+		b.add("role_title", *p.RoleTitle)
+	}
+	if p.Cargo != nil {
+		b.add("cargo", *p.Cargo)
+	}
+	if p.AvatarURL != nil {
+		b.add("avatar_url", *p.AvatarURL)
+	}
+	if p.Area != nil {
+		b.add("area", *p.Area)
+	}
+	if p.Active != nil {
+		b.add("active", *p.Active)
+	}
+	if p.PasswordHash != nil {
+		b.add("password_hash", *p.PasswordHash)
+	}
+	if p.MustChangePassword != nil {
+		b.add("must_change_password", *p.MustChangePassword)
+	}
+	where := "id = " + b.arg(id)
+	if hotelID != nil {
+		where += " AND hotel_id = " + b.arg(*hotelID)
+	}
+	row := r.db.QueryRowContext(ctx, `UPDATE users SET `+strings.Join(b.sets, ", ")+` WHERE `+where+` RETURNING `+userCols, b.args...)
+	u, err := scanUser(row, false)
+	if err != nil {
+		return nil, wrap(mapErr(err, errUserNotFound), "actualizando usuario")
+	}
+	return &u.User, nil
+}

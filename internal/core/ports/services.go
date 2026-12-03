@@ -5,18 +5,38 @@ import (
 	"hotels-management-backend-service/internal/core/domain"
 )
 
+// Los services reciben el Principal (quién pide y sobre qué hotel) y validan
+// rol, hotel y datos. Devuelven errores de domain (domain.Error).
+
 type AuthService interface {
 	Login(ctx context.Context, req domain.LoginRequest) (*domain.LoginResponse, error)
-	GetAuthenticatedUser(ctx context.Context, userID string) (*domain.User, error)
-	UpdateProfile(ctx context.Context, userID string, req domain.UpdateProfileRequest) (*domain.GenericResponse, error)
-	CreateUser(ctx context.Context, req domain.CreateUserRequest) (*domain.CreateUserResponse, error)
-	UpdateUser(ctx context.Context, id string, req domain.CreateUserRequest) (*domain.User, error)
-	DeleteUser(ctx context.Context, id string) error
-	GetUsers(ctx context.Context) ([]domain.User, error)
+	// Authenticate valida el token y confirma el usuario contra la base.
+	// hotelOverride es el header X-Hotel-Id (solo lo puede usar un SUPERADMIN).
+	Authenticate(ctx context.Context, token, hotelOverride string) (domain.Principal, error)
+	Me(ctx context.Context, p domain.Principal) (*domain.MeResponse, error)
+	ChangePassword(ctx context.Context, p domain.Principal, req domain.ChangePasswordRequest) (*domain.LoginResponse, error)
+	UpdateProfile(ctx context.Context, p domain.Principal, req domain.UpdateProfileRequest) (*domain.User, error)
 }
 
-type FilterService interface {
-	GetFilters(ctx context.Context) (*domain.FiltersResponse, error)
+type UserService interface {
+	List(ctx context.Context, p domain.Principal, q domain.PageQuery) (domain.Page[domain.User], error)
+	ListTechnicians(ctx context.Context, p domain.Principal) ([]domain.UserRef, error)
+	Create(ctx context.Context, p domain.Principal, req domain.CreateUserRequest) (*domain.User, error)
+	Update(ctx context.Context, p domain.Principal, id string, req domain.UpdateUserRequest) (*domain.User, error)
+	Deactivate(ctx context.Context, p domain.Principal, id string) error
+}
+
+type HotelService interface {
+	List(ctx context.Context, p domain.Principal, q domain.PageQuery) (domain.Page[domain.Hotel], error)
+	Create(ctx context.Context, p domain.Principal, req domain.CreateHotelRequest) (*domain.Hotel, error)
+	Update(ctx context.Context, p domain.Principal, id string, req domain.UpdateHotelRequest) (*domain.Hotel, error)
+}
+
+type CatalogService interface {
+	Filters(ctx context.Context, p domain.Principal) (*domain.FiltersResponse, error)
+	List(ctx context.Context, p domain.Principal, kind domain.CatalogKind, includeInactive bool) ([]domain.CatalogItem, error)
+	Create(ctx context.Context, p domain.Principal, kind domain.CatalogKind, req domain.CatalogItemRequest) (*domain.CatalogItem, error)
+	Update(ctx context.Context, p domain.Principal, kind domain.CatalogKind, id string, req domain.CatalogItemRequest) (*domain.CatalogItem, error)
 }
 
 type OrderService interface {
