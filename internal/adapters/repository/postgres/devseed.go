@@ -57,9 +57,10 @@ func RunDevSeed(ctx context.Context, db *sql.DB, hash func(string) (string, erro
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO users (id, hotel_id, name, username, role, role_title, cargo, avatar_url, area, password_hash)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'https://api.dicebear.com/7.x/avataaars/svg?seed=' || $4, $8, $9)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $8, $9)
 			ON CONFLICT (id) DO NOTHING`,
-			u.id, hotel, u.name, u.username, u.role, u.roleTitle, u.cargo, u.area, pwd); err != nil {
+			u.id, hotel, u.name, u.username, u.role, u.roleTitle, u.cargo, u.area, pwd,
+			"https://api.dicebear.com/7.x/avataaars/svg?seed="+u.username); err != nil {
 			return fmt.Errorf("seed usuario %s: %w", u.username, err)
 		}
 	}

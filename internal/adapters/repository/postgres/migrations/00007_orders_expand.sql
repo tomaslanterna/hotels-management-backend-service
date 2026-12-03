@@ -166,4 +166,5 @@ ALTER TABLE orders
     DROP COLUMN IF EXISTS failure_type_id,
     DROP COLUMN IF EXISTS place_detail,
     DROP COLUMN IF EXISTS sector_id,
-    DROP COLUMN IF EXISTS number;
+    DROP COLUMN IF EXISTS number,
+    DROP COLUMN IF EXISTS hotel_id;
