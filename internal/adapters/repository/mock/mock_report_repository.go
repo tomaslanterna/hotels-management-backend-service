@@ -2,73 +2,141 @@ package mock
 
 import (
 	"context"
+	"sort"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
 )
 
-type reportRepository struct{}
+type reportRepository struct{ s *Store }
 
-func NewReportRepository() ports.ReportRepository {
-	return &reportRepository{}
-}
+func NewReportRepository(s *Store) ports.ReportRepository { return &reportRepository{s: s} }
 
-func (r *reportRepository) GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error) {
-	total := 89
-	if timeframe == "quarter" {
-		total = 267
+// inRange: órdenes del hotel creadas en el período.
+func (r *reportRepository) inRange(hotelID string, rng domain.TimeRange) []*orderRow {
+	var out []*orderRow
+	for _, o := range r.s.orders {
+		if o.hotelID != hotelID || (rng.From != nil && o.CreatedAt.Before(*rng.From)) || (rng.To != nil && !o.CreatedAt.Before(*rng.To)) {
+			continue
+		}
+		out = append(out, o)
 	}
-
-	return &domain.ReportSummary{
-		TotalIncidentsThisMonth:  total,
-		AvgResolutionTimeMinutes: 38,
-		MostAffectedSector:       "Habitaciones (Pisos 100 y 200)",
-		ResolutionSuccessRate:    "94.3%",
-	}, nil
+	return out
 }
 
-func (r *reportRepository) GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error) {
-	return []domain.RecurringIncident{
-		{
-			ID:                   "inc-1",
-			Rank:                 1,
-			Title:                "Fuga de agua / inodoro goteando",
-			Category:             "Baño y Fontanería",
-			Count:                34,
-			Percentage:           38,
-			CommonLocation:       "Habitaciones Pisos 1 y 2",
-			AvgResolutionMinutes: 40,
-			HighlightColor:       "RED",
-		},
-		{
-			ID:                   "inc-2",
-			Rank:                 2,
-			Title:                "Aire acondicionado no enfría / split ruidoso",
-			Category:             "Aire Acondicionado y Clima",
-			Count:                22,
-			Percentage:           25,
-			CommonLocation:       "Habitaciones Piso 3 y Gym",
-			AvgResolutionMinutes: 65,
-			HighlightColor:       "YELLOW",
-		},
-		{
-			ID:                   "inc-3",
-			Rank:                 3,
-			Title:                "Puerta balcón no traba / cerradura dura",
-			Category:             "Cerraduras y Accesos",
-			Count:                15,
-			Percentage:           17,
-			CommonLocation:       "Habitaciones Piso 2 y 4",
-			AvgResolutionMinutes: 30,
-			HighlightColor:       "BLUE",
-		},
-	}, nil
+func resolutionMinutes(o *orderRow) (float64, bool) {
+	if o.Status != domain.StatusResolved || o.ResolvedAt == nil || o.ResolvedAt.Before(o.CreatedAt) {
+		return 0, false
+	}
+	return o.ResolvedAt.Sub(o.CreatedAt).Minutes(), true
 }
 
-func (r *reportRepository) GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error) {
-	return []domain.SectorDistribution{
-		{Sector: "Habitaciones", Count: 52, Percentage: 58},
-		{Sector: "Cocina & Restaurant", Count: 20, Percentage: 22},
-		{Sector: "Piscina & Gimnasio", Count: 17, Percentage: 20},
-	}, nil
+type avgAcc struct {
+	sum float64
+	n   int
+}
+
+func (a *avgAcc) add(o *orderRow) {
+	if m, ok := resolutionMinutes(o); ok {
+		a.sum += m
+		a.n++
+	}
+}
+
+func (a avgAcc) value() *float64 {
+	if a.n == 0 {
+		return nil
+	}
+	v := a.sum / float64(a.n)
+	return &v
+}
+
+func (r *reportRepository) Stats(_ context.Context, hotelID string, rng domain.TimeRange) (domain.OrderStats, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	var st domain.OrderStats
+	var avg avgAcc
+	for _, o := range r.inRange(hotelID, rng) {
+		st.Total++
+		if o.Status == domain.StatusResolved {
+			st.Resolved++
+		}
+		if o.Status.Open() {
+			st.Open++
+		}
+		avg.add(o)
+	}
+	st.AvgResolutionMinutes = avg.value()
+	return st, nil
+}
+
+func (r *reportRepository) ByFailureType(_ context.Context, hotelID string, rng domain.TimeRange, limit int) ([]domain.FailureTypeStat, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	type acc struct {
+		stat    domain.FailureTypeStat
+		avg     avgAcc
+		sectors map[string]int
+	}
+	groups := map[string]*acc{}
+	for _, o := range r.inRange(hotelID, rng) {
+		name := o.FailureType
+		if name == "" {
+			name = "Sin tipo"
+		}
+		g, ok := groups[name]
+		if !ok {
+			g = &acc{stat: domain.FailureTypeStat{FailureTypeID: o.FailureTypeID, Name: name}, sectors: map[string]int{}}
+			groups[name] = g
+		}
+		g.stat.Count++
+		g.avg.add(o)
+		g.sectors[o.Sector]++
+	}
+	out := []domain.FailureTypeStat{}
+	for _, g := range groups {
+		best := ""
+		for sec, n := range g.sectors {
+			if n > g.sectors[best] || (n == g.sectors[best] && sec < best) {
+				best = sec
+			}
+		}
+		g.stat.TopSector, g.stat.AvgResolutionMinutes = best, g.avg.value()
+		out = append(out, g.stat)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Name < out[j].Name
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (r *reportRepository) BySector(_ context.Context, hotelID string, rng domain.TimeRange) ([]domain.SectorStat, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	groups := map[string]*domain.SectorStat{}
+	for _, o := range r.inRange(hotelID, rng) {
+		g, ok := groups[o.Sector]
+		if !ok {
+			g = &domain.SectorStat{SectorID: o.SectorID, Name: o.Sector}
+			groups[o.Sector] = g
+		}
+		g.Count++
+	}
+	out := []domain.SectorStat{}
+	for _, g := range groups {
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
 }

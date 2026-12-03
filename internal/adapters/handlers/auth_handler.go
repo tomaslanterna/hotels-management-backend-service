@@ -1,9 +1,7 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -12,142 +10,130 @@ import (
 )
 
 type AuthHandler struct {
-	authService ports.AuthService
+	auth  ports.AuthService
+	users ports.UserService
 }
 
-func NewAuthHandler(authService ports.AuthService) *AuthHandler {
-	return &AuthHandler{
-		authService: authService,
-	}
-}
-
-func extractUserIDFromHeader(r *http.Request) string {
-	authHeader := r.Header.Get("Authorization")
-	if authHeader == "" {
-		return ""
-	}
-
-	token := strings.TrimSpace(authHeader)
-	if strings.HasPrefix(strings.ToLower(token), "bearer ") {
-		token = strings.TrimSpace(token[7:])
-	}
-
-	const prefix = "mock-jwt-token-"
-	if idx := strings.Index(token, prefix); idx != -1 {
-		return token[idx+len(prefix):]
-	}
-
-	return token
+func NewAuthHandler(auth ports.AuthService, users ports.UserService) *AuthHandler {
+	return &AuthHandler{auth: auth, users: users}
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req domain.LoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
-
-	resp, err := h.authService.Login(r.Context(), req)
+	resp, err := h.auth.Login(r.Context(), req)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusOK, resp)
 }
 
 func (h *AuthHandler) GetMe(w http.ResponseWriter, r *http.Request) {
-	userID := extractUserIDFromHeader(r)
-	user, err := h.authService.GetAuthenticatedUser(r.Context(), userID)
+	me, err := h.auth.Me(r.Context(), principal(r))
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
+	respondWithJSON(w, http.StatusOK, me)
+}
 
-	respondWithJSON(w, http.StatusOK, user)
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var req domain.ChangePasswordRequest
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	resp, err := h.auth.ChangePassword(r.Context(), principal(r), req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, resp)
 }
 
 func (h *AuthHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	var req domain.UpdateProfileRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
-
-	userID := extractUserIDFromHeader(r)
-	resp, err := h.authService.UpdateProfile(r.Context(), userID, req)
+	user, err := h.auth.UpdateProfile(r.Context(), principal(r), req)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		writeError(w, r, err)
 		return
 	}
+	respondWithJSON(w, http.StatusOK, struct {
+		domain.GenericResponse
+		User *domain.User `json:"user"`
+	}{domain.GenericResponse{Status: "success", Message: "Perfil actualizado correctamente"}, user})
+}
 
-	respondWithJSON(w, http.StatusOK, resp)
+// GetUsers devuelve un array (como antes); si hay más, el cursor va en X-Next-Cursor.
+func (h *AuthHandler) GetUsers(w http.ResponseWriter, r *http.Request) {
+	q, err := pageQuery(r)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	page, err := h.users.List(r.Context(), principal(r), q)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if page.NextCursor != "" {
+		w.Header().Set("X-Next-Cursor", page.NextCursor)
+	}
+	respondWithJSON(w, http.StatusOK, page.Items)
+}
+
+func (h *AuthHandler) GetTechnicians(w http.ResponseWriter, r *http.Request) {
+	refs, err := h.users.ListTechnicians(r.Context(), principal(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, refs)
 }
 
 func (h *AuthHandler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	var req domain.CreateUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
-
-	resp, err := h.authService.CreateUser(r.Context(), req)
+	user, err := h.users.Create(r.Context(), principal(r), req)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
-	respondWithJSON(w, http.StatusCreated, resp)
-}
-
-func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if id == "" {
-		respondWithError(w, http.StatusBadRequest, "Se requiere el ID del usuario")
-		return
-	}
-
-	var req domain.CreateUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
-		return
-	}
-
-	user, err := h.authService.UpdateUser(r.Context(), id, req)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	respondWithJSON(w, http.StatusOK, user)
-}
-
-func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	if id == "" {
-		respondWithError(w, http.StatusBadRequest, "Se requiere el ID del usuario")
-		return
-	}
-
-	err := h.authService.DeleteUser(r.Context(), id)
-	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	respondWithJSON(w, http.StatusOK, domain.GenericResponse{
-		Status:  "success",
-		Message: "Usuario eliminado correctamente",
+	respondWithJSON(w, http.StatusCreated, domain.CreateUserResponse{
+		Status: "success", ID: user.ID, Message: "Usuario creado exitosamente", User: *user,
 	})
 }
 
-func (h *AuthHandler) GetUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := h.authService.GetUsers(r.Context())
-	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) {
+	var req domain.UpdateUserRequest
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
-
-	respondWithJSON(w, http.StatusOK, users)
+	user, err := h.users.Update(r.Context(), principal(r), chi.URLParam(r, "id"), req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, user)
 }
 
+// DeleteUser desactiva el usuario (no se borra: tiene historial a su nombre).
+func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	if err := h.users.Deactivate(r.Context(), principal(r), chi.URLParam(r, "id")); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, domain.GenericResponse{Status: "success", Message: "Usuario desactivado correctamente"})
+}

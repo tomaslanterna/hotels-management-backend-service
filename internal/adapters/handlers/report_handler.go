@@ -1,9 +1,9 @@
 package handlers
 
 import (
-	"encoding/json"
-	"fmt"
+	"encoding/csv"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"hotels-management-backend-service/internal/core/domain"
@@ -15,75 +15,84 @@ type ReportHandler struct {
 }
 
 func NewReportHandler(reportService ports.ReportService) *ReportHandler {
-	return &ReportHandler{
-		reportService: reportService,
-	}
+	return &ReportHandler{reportService: reportService}
+}
+
+// reportQuery lee el período: ?from=&to= o ?timeframe=.
+func reportQuery(r *http.Request) domain.ReportQuery {
+	v := r.URL.Query()
+	return domain.ReportQuery{Timeframe: v.Get("timeframe"), From: v.Get("from"), To: v.Get("to")}
 }
 
 func (h *ReportHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
-	timeframe := r.URL.Query().Get("timeframe")
-	summary, err := h.reportService.GetSummary(r.Context(), timeframe)
+	summary, err := h.reportService.GetSummary(r.Context(), principal(r), reportQuery(r))
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusOK, summary)
 }
 
 func (h *ReportHandler) GetRecurring(w http.ResponseWriter, r *http.Request) {
-	timeframe := r.URL.Query().Get("timeframe")
-	recurring, err := h.reportService.GetRecurring(r.Context(), timeframe)
+	recurring, err := h.reportService.GetRecurring(r.Context(), principal(r), reportQuery(r))
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusOK, recurring)
 }
 
 func (h *ReportHandler) GetSectors(w http.ResponseWriter, r *http.Request) {
-	timeframe := r.URL.Query().Get("timeframe")
-	sectors, err := h.reportService.GetSectors(r.Context(), timeframe)
+	sectors, err := h.reportService.GetSectors(r.Context(), principal(r), reportQuery(r))
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusOK, sectors)
+}
+
+// csvCell evita que Excel interprete una celda como fórmula (inyección CSV).
+func csvCell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }
 
 func (h *ReportHandler) ExportReport(w http.ResponseWriter, r *http.Request) {
 	var req domain.ExportReportRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
-
-	orders, err := h.reportService.ExportReport(r.Context(), req)
+	orders, loc, err := h.reportService.ExportReport(r.Context(), principal(r), req)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
-	// Si solicitan formato CSV, devolver stream CSV plano
-	if strings.ToLower(req.Format) == "csv" {
-		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-		w.Header().Set("Content-Disposition", "attachment; filename=\"reporte_mantenimiento.csv\"")
-		w.WriteHeader(http.StatusOK)
-
-		fmt.Fprintln(w, "ID,Fecha,Solicitante,Prioridad,Ubicación,Estado,Tipo de Falla,Descripción,Operador")
-		for _, o := range orders {
-			opName := ""
-			if o.OperatorName != nil {
-				opName = *o.OperatorName
-			}
-			fmt.Fprintf(w, "\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\",\"%s\"\n",
-				o.ID, o.CreatedAt, o.ApplicantName, o.Priority, o.Location, o.Status, o.FailureType, strings.ReplaceAll(o.Description, "\"", "'"), opName,
-			)
+	if !strings.EqualFold(req.Format, "csv") {
+		respondWithJSON(w, http.StatusOK, orders)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="reporte_mantenimiento.csv"`)
+	w.WriteHeader(http.StatusOK)
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"Número", "Fecha", "Solicitante", "Prioridad", "Sector", "Ubicación", "Estado", "Tipo de Falla", "Descripción", "Operador", "Resuelta"})
+	for _, o := range orders {
+		op, resolved := "", ""
+		if o.OperatorName != nil {
+			op = *o.OperatorName
 		}
-		return
+		if o.ResolvedAt != nil {
+			resolved = o.ResolvedAt.In(loc).Format("2006-01-02 15:04")
+		}
+		row := []string{strconv.Itoa(o.Number), o.CreatedAt.In(loc).Format("2006-01-02 15:04"), o.ApplicantName, string(o.Priority),
+			o.Sector, o.Location, string(o.Status), o.FailureType, o.Description, op, resolved}
+		for i := range row {
+			row[i] = csvCell(row[i])
+		}
+		_ = cw.Write(row)
 	}
-
-	respondWithJSON(w, http.StatusOK, orders)
+	cw.Flush()
 }

@@ -3,12 +3,13 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"fmt"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
 )
 
+// reportRepository calcula los reportes desde las órdenes (ya no usa
+// recurring_incidents).
 type reportRepository struct {
 	db *sql.DB
 }
@@ -17,136 +18,97 @@ func NewReportRepository(db *sql.DB) ports.ReportRepository {
 	return &reportRepository{db: db}
 }
 
-func (r *reportRepository) GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error) {
-	var total int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders;`).Scan(&total)
-	if err != nil {
-		return nil, fmt.Errorf("error al consultar total de órdenes: %w", err)
+// reportWhere: órdenes del hotel creadas en [$2, $3) (nil = sin límite).
+const reportWhere = ` WHERE o.hotel_id = $1
+	AND ($2::timestamptz IS NULL OR o.created_at_ts >= $2::timestamptz)
+	AND ($3::timestamptz IS NULL OR o.created_at_ts < $3::timestamptz)`
+
+// resolutionMinutes: minutos entre la creación y la resolución (solo resueltas).
+const resolutionMinutes = `EXTRACT(EPOCH FROM (o.resolved_at - o.created_at_ts)) / 60`
+const resolvedFilter = `FILTER (WHERE o.status = 'RESOLVED' AND o.resolved_at IS NOT NULL AND o.resolved_at >= o.created_at_ts)`
+
+func rangeArgs(hotelID string, r domain.TimeRange) []any {
+	var from, to any
+	if r.From != nil {
+		from = *r.From
 	}
-
-	var mostAffectedSector string
-	errSector := r.db.QueryRowContext(ctx, `
-		SELECT location FROM orders GROUP BY location ORDER BY COUNT(*) DESC LIMIT 1;
-	`).Scan(&mostAffectedSector)
-	if errSector != nil || mostAffectedSector == "" {
-		mostAffectedSector = "Sin datos de sector"
+	if r.To != nil {
+		to = *r.To
 	}
-
-	var resolvedCount int
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE status = 'RESOLVED';`).Scan(&resolvedCount)
-
-	successRate := "0.0%"
-	if total > 0 && resolvedCount > 0 {
-		rate := (float64(resolvedCount) / float64(total)) * 100.0
-		successRate = fmt.Sprintf("%.1f%%", rate)
-	}
-
-	return &domain.ReportSummary{
-		TotalIncidentsThisMonth:  total,
-		AvgResolutionTimeMinutes: 38,
-		MostAffectedSector:       mostAffectedSector,
-		ResolutionSuccessRate:    successRate,
-	}, nil
+	return []any{hotelID, from, to}
 }
 
-func (r *reportRepository) GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error) {
-	query := `
-		SELECT failure_type, location, COUNT(*) as count
-		FROM orders
-		WHERE failure_type != ''
-		GROUP BY failure_type, location
-		ORDER BY count DESC
-		LIMIT 5;
-	`
-	rows, err := r.db.QueryContext(ctx, query)
+func (r *reportRepository) Stats(ctx context.Context, hotelID string, rng domain.TimeRange) (domain.OrderStats, error) {
+	var st domain.OrderStats
+	var avg sql.NullFloat64
+	err := r.db.QueryRowContext(ctx, `
+		SELECT count(*),
+		       count(*) FILTER (WHERE o.status = 'RESOLVED'),
+		       count(*) FILTER (WHERE o.status IN ('PENDING', 'IN_PROGRESS')),
+		       avg(`+resolutionMinutes+`) `+resolvedFilter+`
+		FROM orders o`+reportWhere, rangeArgs(hotelID, rng)...).Scan(&st.Total, &st.Resolved, &st.Open, &avg)
 	if err != nil {
-		return nil, fmt.Errorf("error al consultar incidencias recurrentes: %w", err)
+		return st, wrap(err, "calculando totales")
 	}
-	defer rows.Close()
-
-	var list []domain.RecurringIncident
-	rank := 1
-	for rows.Next() {
-		var fType, loc string
-		var count int
-		if err := rows.Scan(&fType, &loc, &count); err == nil {
-			color := "BLUE"
-			if rank == 1 {
-				color = "RED"
-			} else if rank == 2 {
-				color = "YELLOW"
-			}
-
-			pct := (count * 100) / 50
-			if pct == 0 {
-				pct = 10
-			}
-
-			list = append(list, domain.RecurringIncident{
-				ID:                   fmt.Sprintf("inc-dyn-%d", rank),
-				Rank:                 rank,
-				Title:                fType,
-				Category:             fType,
-				Count:                count,
-				Percentage:           pct,
-				CommonLocation:       loc,
-				AvgResolutionMinutes: 45,
-				HighlightColor:       color,
-			})
-			rank++
-		}
-	}
-
-	if list == nil {
-		list = []domain.RecurringIncident{}
-	}
-
-	return list, nil
+	st.AvgResolutionMinutes = floatPtr(avg)
+	return st, nil
 }
 
-func (r *reportRepository) GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error) {
-	query := `
-		SELECT 
-			CASE 
-				WHEN location LIKE 'Habitación%' THEN 'Habitaciones'
-				WHEN location LIKE 'Cocina%' OR location LIKE 'Restaurant%' OR location LIKE 'Bar%' THEN 'Cocina & Restaurant'
-				WHEN location LIKE 'Piscina%' OR location LIKE 'Gimnasio%' THEN 'Piscina & Gimnasio'
-				ELSE 'Otros Sectores'
-			END as sector_group,
-			COUNT(*) as count
-		FROM orders
-		GROUP BY sector_group
-		ORDER BY count DESC;
-	`
-	rows, err := r.db.QueryContext(ctx, query)
+func (r *reportRepository) ByFailureType(ctx context.Context, hotelID string, rng domain.TimeRange, limit int) ([]domain.FailureTypeStat, error) {
+	args := append(rangeArgs(hotelID, rng), limit)
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT o.failure_type_id,
+		       COALESCE(ft.name, NULLIF(btrim(o.failure_type), ''), 'Sin tipo') AS name,
+		       count(*) AS n,
+		       avg(`+resolutionMinutes+`) `+resolvedFilter+`,
+		       mode() WITHIN GROUP (ORDER BY COALESCE(s.name, NULLIF(split_part(o.location, ' - ', 1), ''), 'Sin sector'))
+		FROM orders o
+		LEFT JOIN failure_types ft ON ft.id = o.failure_type_id
+		LEFT JOIN sectors s ON s.id = o.sector_id`+reportWhere+`
+		GROUP BY 1, 2
+		ORDER BY n DESC, name
+		LIMIT $4`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("error al consultar sectores: %w", err)
+		return nil, wrap(err, "agrupando por tipo de falla")
 	}
 	defer rows.Close()
-
-	var items []domain.SectorDistribution
-	var totalCount int
+	out := []domain.FailureTypeStat{}
 	for rows.Next() {
-		var group string
-		var cnt int
-		if err := rows.Scan(&group, &cnt); err == nil {
-			items = append(items, domain.SectorDistribution{
-				Sector: group,
-				Count:  cnt,
-			})
-			totalCount += cnt
+		var st domain.FailureTypeStat
+		var id, top sql.NullString
+		var avg sql.NullFloat64
+		if err := rows.Scan(&id, &st.Name, &st.Count, &avg, &top); err != nil {
+			return nil, wrap(err, "leyendo tipos de falla")
 		}
+		st.FailureTypeID, st.AvgResolutionMinutes, st.TopSector = strPtr(id), floatPtr(avg), top.String
+		out = append(out, st)
 	}
+	return out, wrap(rows.Err(), "leyendo tipos de falla")
+}
 
-	if totalCount > 0 && len(items) > 0 {
-		for i := range items {
-			items[i].Percentage = (items[i].Count * 100) / totalCount
+func (r *reportRepository) BySector(ctx context.Context, hotelID string, rng domain.TimeRange) ([]domain.SectorStat, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT o.sector_id,
+		       COALESCE(s.name, NULLIF(split_part(o.location, ' - ', 1), ''), 'Sin sector') AS name,
+		       count(*) AS n
+		FROM orders o
+		LEFT JOIN sectors s ON s.id = o.sector_id`+reportWhere+`
+		GROUP BY 1, 2
+		ORDER BY n DESC, name
+		LIMIT 200`, rangeArgs(hotelID, rng)...)
+	if err != nil {
+		return nil, wrap(err, "agrupando por sector")
+	}
+	defer rows.Close()
+	out := []domain.SectorStat{}
+	for rows.Next() {
+		var st domain.SectorStat
+		var id sql.NullString
+		if err := rows.Scan(&id, &st.Name, &st.Count); err != nil {
+			return nil, wrap(err, "leyendo sectores")
 		}
+		st.SectorID = strPtr(id)
+		out = append(out, st)
 	}
-
-	if items == nil {
-		items = []domain.SectorDistribution{}
-	}
-
-	return items, nil
+	return out, wrap(rows.Err(), "leyendo sectores")
 }

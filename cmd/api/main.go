@@ -2,99 +2,194 @@ package main
 
 import (
 	"context"
-	"log"
+	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	fbadapter "hotels-management-backend-service/internal/adapters/firebase"
 	"hotels-management-backend-service/internal/adapters/handlers"
 	"hotels-management-backend-service/internal/adapters/repository/postgres"
+	"hotels-management-backend-service/internal/adapters/security"
+	"hotels-management-backend-service/internal/core/ports"
 	"hotels-management-backend-service/internal/core/services"
 )
 
 func main() {
-	// 1. Inicialización de Repositorios (PostgreSQL)
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if err := run(); err != nil {
+		slog.Error("el servidor terminó con error", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	// 1. Configuración
 	connStr := os.Getenv("DATABASE_URL")
 	if connStr == "" {
-		log.Fatalf("❌ Error crítico: La variable de entorno DATABASE_URL no está configurada.")
+		return errors.New("falta la variable DATABASE_URL")
 	}
-
-	db, err := postgres.NewDBConnection(connStr)
+	tokens, err := security.NewJWTService(os.Getenv("JWT_SECRET"), envDuration("JWT_TTL", 12*time.Hour), nil)
 	if err != nil {
-		log.Fatalf("❌ Error de conexión a PostgreSQL: %v", err)
+		return err
 	}
-	defer db.Close()
-
-	if err := postgres.InitSchemaAndSeed(db); err != nil {
-		log.Printf("⚠️ Error inicializando esquema en PostgreSQL: %v", err)
-	}
-
-	userRepo := postgres.NewUserRepository(db)
-	filterRepo := postgres.NewFilterRepository(db)
-	orderRepo := postgres.NewOrderRepository(db)
-	reportRepo := postgres.NewReportRepository(db)
-	notificationRepo := postgres.NewNotificationRepository(db)
-	log.Println("⚡ Repositorios PostgreSQL activos y listos para servir peticiones.")
-
-	// 2. Inicialización de Servicios (Lógica de Negocio / Casos de Uso)
-	authService := services.NewAuthService(userRepo)
-	filterService := services.NewFilterService(filterRepo)
-	notificationService := services.NewNotificationService(notificationRepo)
-	orderService := services.NewOrderService(orderRepo, notificationService)
-	reportService := services.NewReportService(reportRepo, orderRepo)
-
-	// 3. Inicialización de Handlers HTTP (Adaptadores Primarios)
-	authHandler := handlers.NewAuthHandler(authService)
-	filterHandler := handlers.NewFilterHandler(filterService)
-	orderHandler := handlers.NewOrderHandler(orderService)
-	reportHandler := handlers.NewReportHandler(reportService)
-	notificationHandler := handlers.NewNotificationHandler(notificationService)
-
-	// 4. Configuración del Router con Chi
-	router := handlers.NewRouter(handlers.RouterConfig{
-		AuthHandler:         authHandler,
-		FilterHandler:       filterHandler,
-		OrderHandler:        orderHandler,
-		ReportHandler:       reportHandler,
-		NotificationHandler: notificationHandler,
-	})
-
-	// 5. Configuración y Arranque del Servidor HTTP
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"
 	}
 
-	server := &http.Server{
-		Addr:         ":" + port,
-		Handler:      router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	// 2. Base de datos (el esquema se migra aparte con cmd/migrate)
+	db, err := postgres.NewDBConnection(connStr)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := postgres.CheckSchema(context.Background(), db); err != nil {
+		return err
 	}
 
-	// Canal para escuchar señales de apagado gradual (Graceful Shutdown)
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	// 3. Repositorios (adaptadores secundarios)
+	userRepo := postgres.NewUserRepository(db)
+	hotelRepo := postgres.NewHotelRepository(db)
+	catalogRepo := postgres.NewCatalogRepository(db)
+	orderRepo := postgres.NewOrderRepository(db)
+	reportRepo := postgres.NewReportRepository(db)
+	notificationRepo := postgres.NewNotificationRepository(db)
+	attachmentRepo := postgres.NewAttachmentRepository(db)
+	hasher := security.NewBcryptHasher(0)
 
-	go func() {
-		log.Printf("🚀 Servidor SIGEMA Backend (PostgreSQL Neon) iniciado en el puerto %s...", port)
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("❌ Error crítico al iniciar el servidor: %v", err)
+	// Firebase: avisos push (FCM) y fotos (Storage). Sin credenciales, los avisos
+	// quedan en el log y las fotos nuevas en modo compatibilidad.
+	var pushSender ports.PushSender
+	var fileStorage ports.FileStorage
+	fbApp, err := fbadapter.NewApp(context.Background(), fbadapter.Config{
+		CredentialsJSON: os.Getenv("FIREBASE_CREDENTIALS_JSON"),
+		CredentialsFile: firebaseCredentialsFile(),
+		StorageBucket:   os.Getenv("FIREBASE_STORAGE_BUCKET"),
+	})
+	if err != nil {
+		return err
+	}
+	if fbApp == nil {
+		slog.Warn("Firebase sin credenciales: push en modo simulación y fotos sin Storage")
+	} else {
+		if sender, err := fbadapter.NewPushSender(context.Background(), fbApp); err != nil {
+			slog.Error("FCM no disponible", "err", err)
+		} else {
+			pushSender = sender
 		}
+		if bucket := os.Getenv("FIREBASE_STORAGE_BUCKET"); bucket == "" {
+			slog.Warn("FIREBASE_STORAGE_BUCKET vacío: las fotos nuevas se guardan en modo compatibilidad")
+		} else if st, err := fbadapter.NewStorage(context.Background(), fbApp, bucket); err != nil {
+			return err
+		} else {
+			fileStorage = st
+		}
+	}
+
+	// 4. Servicios (casos de uso)
+	authService := services.NewAuthService(userRepo, hotelRepo, hasher, tokens)
+	userService := services.NewUserService(userRepo, hasher)
+	hotelService := services.NewHotelService(hotelRepo)
+	catalogService := services.NewCatalogService(catalogRepo)
+	notificationService := services.NewNotificationService(notificationRepo, userRepo, pushSender)
+	orderService := services.NewOrderService(services.OrderDeps{
+		Orders: orderRepo, Catalogs: catalogRepo, Users: userRepo, Attachments: attachmentRepo,
+		Storage: fileStorage, Notifier: notificationService,
+	})
+	reportService := services.NewReportService(reportRepo, orderRepo, hotelRepo, nil)
+	controlRepo := postgres.NewControlRepository(db)
+	consumptionRepo := postgres.NewConsumptionRepository(db)
+	logbookRepo := postgres.NewLogbookRepository(db)
+	controlService := services.NewControlService(services.ControlDeps{
+		Controls: controlRepo, Equipment: postgres.NewEquipmentRepository(db),
+		Catalogs: catalogRepo, Hotels: hotelRepo, Attachments: attachmentRepo, Storage: fileStorage,
+	})
+
+	// 5. HTTP
+	router := handlers.NewRouter(handlers.RouterConfig{
+		AuthService:         authService,
+		AllowedOrigins:      envList("CORS_ALLOWED_ORIGINS"),
+		AuthHandler:         handlers.NewAuthHandler(authService, userService),
+		HotelHandler:        handlers.NewHotelHandler(hotelService),
+		CatalogHandler:      handlers.NewCatalogHandler(catalogService),
+		OrderHandler:        handlers.NewOrderHandler(orderService),
+		ReportHandler:       handlers.NewReportHandler(reportService),
+		NotificationHandler: handlers.NewNotificationHandler(notificationService),
+		ControlHandler:      handlers.NewControlHandler(controlService),
+		ConsumptionHandler: handlers.NewConsumptionHandler(services.NewConsumptionService(
+			consumptionRepo, hotelRepo, nil)),
+		LogbookHandler: handlers.NewLogbookHandler(services.NewLogbookService(services.LogbookDeps{
+			Entries: logbookRepo, Catalogs: catalogRepo, Hotels: hotelRepo,
+			Attachments: attachmentRepo, Storage: fileStorage,
+		})),
+		HomeHandler: handlers.NewHomeHandler(services.NewHomeService(services.HomeDeps{
+			Hotels: hotelRepo, Controls: controlRepo, Consumption: consumptionRepo, Orders: orderRepo, Logbook: logbookRepo,
+		})),
+	})
+
+	server := &http.Server{
+		Addr:              ":" + port,
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		slog.Info("servidor SIGEMA iniciado", "port", port)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
 	}()
 
-	<-stop
-	log.Println("🛑 Apagando el servidor gradualmente...")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := server.Shutdown(ctx); err != nil {
-		log.Fatalf("❌ Error al detener el servidor: %v", err)
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
 	}
+	slog.Info("apagando el servidor")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return server.Shutdown(shutdownCtx)
+}
 
-	log.Println("✅ Servidor detenido correctamente.")
+func envList(name string) []string {
+	var out []string
+	for _, s := range strings.Split(os.Getenv(name), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func envDuration(name string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(name)); err == nil && d > 0 {
+		return d
+	}
+	return def
+}
+
+// firebaseCredentialsFile: FIREBASE_CREDENTIALS_FILE o, en desarrollo, el JSON de
+// la cuenta de servicio en la carpeta actual (está en .gitignore).
+func firebaseCredentialsFile() string {
+	if f := os.Getenv("FIREBASE_CREDENTIALS_FILE"); f != "" {
+		return f
+	}
+	if matches, _ := filepath.Glob("*firebase-adminsdk*.json"); len(matches) > 0 {
+		return matches[0]
+	}
+	return ""
 }

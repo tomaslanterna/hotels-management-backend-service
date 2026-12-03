@@ -1,126 +1,143 @@
 # ⚙️ AGENTS.md - SIGEMA Backend (Hotel Maintenance Management System)
 
-Este documento sirve como guía arquitectónica, técnica y operativa para desarrolladores y agentes de IA que interactúan, extienden o mantienen la codebase de **SIGEMA Backend**.
+Guía de arquitectura y de trabajo para desarrolladores y agentes de IA que mantienen o amplían **SIGEMA Backend**.
+
+Los contratos de la API (requests, responses, errores y ejemplos) están en **[`docs/api.md`](docs/api.md)**.
 
 ---
 
-## 📌 Visión General del Proyecto
+## 📌 Visión general
 
-**SIGEMA Backend** es el servicio REST encargado de la gestión centralizada de incidencias de mantenimiento hotelero, autenticación, perfiles, analíticas ejecutivas y suscripciones Push.
+SIGEMA Backend es el servicio REST de mantenimiento hotelero **multi-hotel**. Cada usuario pertenece a un hotel y solo ve los datos de ese hotel. Módulos:
 
-El proyecto está construido en **Go (Golang)** sobre el enrutador **Chi** (`github.com/go-chi/chi/v5`) y estructurado bajo **Arquitectura Hexagonal (Ports & Adapters)** para desacoplar el núcleo de negocio de los mecanismos de persistencia e infraestructura HTTP.
+- autenticación (bcrypt + JWT), usuarios y hoteles;
+- órdenes de servicio con número por hotel, historial y fotos;
+- check list diario, rutina de agua caliente (SAC + piscina) y estándares;
+- equipos;
+- consumos de gas y agua;
+- libro de novedades;
+- pantalla de Inicio;
+- reportes;
+- avisos push (FCM).
+
+Stack: **Go** + **Chi** (`github.com/go-chi/chi/v5`) + **PostgreSQL (Neon)** con `lib/pq`, migraciones con **goose**, **Firebase** (FCM y Storage), en **Arquitectura Hexagonal (Ports & Adapters)**.
 
 ---
 
-## 📐 Arquitectura Hexagonal (Ports & Adapters)
-
-El código se organiza estrictamente en las siguientes capas dentro de `internal/`:
+## 📐 Arquitectura
 
 ```text
-hotels-management-backend-service/
-├── cmd/
-│   └── api/
-│       └── main.go                 # Punto de entrada: Inyección de dependencias, conexión DB y servidor HTTP
-├── internal/
-│   ├── core/                       # Núcleo de la Aplicación (Lógica pura, independiente de frameworks)
-│   │   ├── domain/                 # Entidades y modelos de dominio (User, Order, Filter, Report, Notification)
-│   │   ├── ports/                  # Interfaces y Contratos Go (repositories.go, services.go)
-│   │   └── services/               # Implementación de Casos de Uso (Auth, Order, Filter, Report, Notification)
-│   └── adapters/                   # Adaptadores de Infraestructura y Transporte
-│       ├── handlers/               # Adaptadores HTTP / Handlers REST (Chi) y suite de tests (handlers_test.go)
-│       └── repository/             # Adaptadores de Persistencia
-│           ├── postgres/           # Repositorio PostgreSQL (Neon DB) con InitSchemaAndSeed
-│           └── mock/               # Repositorio Mock en memoria (Thread-safe, para unit tests)
-├── render.yaml                     # Configuración de despliegue en Render Cloud
-├── AGENTS.md                       # Guía técnica para Agentes de IA y desarrolladores
-├── go.mod                          # Definición del módulo de Go
-└── go.sum                          # Checksums de dependencias
+cmd/
+  api/main.go            # Arma todo: config, DB, verificación de esquema, repos → services → handlers, servidor
+  migrate/main.go        # CLI de migraciones (status, up, up-to N, down, down-to N, seed, create-superadmin)
+internal/
+  core/                  # Núcleo: no importa nada de adapters
+    domain/              # Entidades, validaciones puras, errores tipados (errors.go), cuentas (consumo, rangos)
+    ports/               # Interfaces: repositories.go, services.go, infra.go (hasher, tokens, storage, push, clock)
+    services/            # Casos de uso: auth, users, hotels, catalogs, orders, controls, consumption, logbook, home, reports, notifications
+  adapters/
+    handlers/            # HTTP (Chi): router.go, middleware.go (auth, request id, logs), handlers y tests
+    repository/
+      postgres/          # Repos de producción, migraciones (migrations/*.sql + migrations.go), seed de desarrollo
+      mock/              # Repos en memoria thread-safe (un Store con mutex) para los tests
+    security/            # bcrypt y JWT HS256
+    firebase/            # FCM y Storage (URLs firmadas)
+docs/api.md              # Contratos de la API para el front
+render.yaml              # Deploy en Render
 ```
 
-### 🔍 Reglas de Dependencia:
-1. **`domain`**: Modelos puros sin dependencias externas ni internas.
-2. **`ports`**: Contratos Go que dependen exclusivamente del paquete `domain`.
-3. **`services`**: Lógica de negocio que implementa `ports/services.go` y consume abstracciones de `ports/repositories.go`.
-4. **`adapters`**: 
-   - **`postgres/`**: Implementación de producción para PostgreSQL (Neon DB).
-   - **`mock/`**: Implementación ligera thread-safe en memoria para pruebas.
-   - **`handlers/`**: Adaptador primario HTTP REST usando Chi.
-5. **`cmd/api/main.go`**: Punto de ensamble donde se leen variables de entorno, se conecta la DB de producción y se inyectan las dependencias en cascada.
+### Reglas de dependencia
+
+1. `domain` no depende de nada interno (solo la biblioteca estándar).
+2. `ports` depende solo de `domain`.
+3. `services` implementa `ports/services.go` y usa las interfaces de `ports`. **Nunca importa `adapters`.**
+4. `adapters` implementa los puertos: `postgres` en producción, `mock` en tests, `handlers` del lado HTTP.
+5. `cmd/api/main.go` es el único lugar donde se arman las dependencias.
 
 ---
 
-## 🛠️ Especificación Completa de Endpoints (`/v1/...`)
+## 🏨 Multi-hotel y seguridad (no negociable)
 
-El servicio expone 13 endpoints principales bajo el prefijo `/v1/` más un probe de salud `/health`:
-
-### 1. Autenticación y Usuarios
-- `POST /v1/auth/login`: Autentica credenciales (`username`, `password`) y retorna token JWT con datos del usuario.
-- `GET /v1/auth/me`: Retorna los datos del usuario actualmente autenticado según su Bearer token.
-- `POST /v1/auth/users`: Registra un nuevo usuario en la base de datos (`201 Created`).
-
-### 2. Perfil
-- `PUT /v1/profile`: Actualiza los datos de perfil del usuario autenticado (`name`, `avatarUrl`).
-
-### 3. Filtros Dinámicos
-- `GET /v1/filters`: Retorna opciones disponibles para selectores del frontend (`statusOptions`, `priorityOptions`, `locationOptions`, `failureTypeOptions`).
-
-### 4. Órdenes de Servicio e Incidencias
-- `GET /v1/orders`: Lista órdenes filtradas opcionalmente vía query params (`status`, `priority`, `location`, `failureType`).
-- `GET /v1/orders/{id}`: Detalle de una orden específica por su ID.
-- `POST /v1/orders`: Registra una nueva orden de servicio (`201 Created`).
-- `PATCH /v1/orders/{id}/status`: Actualiza estado (`PENDING`, `IN_PROGRESS`, `RESOLVED`) y asigna operador.
-
-### 5. Reportes y Analíticas
-- `GET /v1/reports/summary`: Resumen de KPIs ejecutivos (total incidencias, tiempo promedio de resolución, sector crítico, % éxito).
-- `GET /v1/reports/recurring`: Ranking de incidencias más frecuentes.
-- `POST /v1/reports/export`: Genera y exporta el conjunto de datos de órdenes filtradas para reporte.
-
-### 6. Notificaciones Push
-- `POST /v1/notifications/subscribe`: Registra suscripción Web Push / FCM del cliente.
-
-### 7. Infraestructura
-- `GET /health`: Liveness probe para monitoreo de estado del servicio (`200 OK`).
+- **Principal por pedido.** El middleware `Authenticate` valida el JWT y vuelve a leer el usuario en la base. Pone en el contexto un `domain.Principal{UserID, HotelID, Role}`. Los services lo reciben como primer argumento después de `ctx`.
+- **El hotel sale del token.** Nunca se lee `hotel_id` del body ni de la query. La única excepción es un SUPERADMIN que elige hotel con el header `X-Hotel-Id`.
+- **Cada método de repositorio recibe `hotelID` y lo usa en el `WHERE`.** Un recurso de otro hotel responde **404**, nunca 403, así no se revela que existe. Las referencias que vienen del cliente (sector, técnico, plantilla, ítem) se validan contra el hotel en el service.
+- **Roles.** Se controlan en cada service con `p.Require(...)`, `p.RequireHotel()` o `p.RequireInHotel(...)`. SUPERADMIN tiene los permisos de ADMIN sobre el hotel que eligió. APPLICANT solo ve sus órdenes.
+- **Contraseña temporal.** Con `must_change_password`, el token solo sirve para `/auth/me` y `/auth/change-password`; cualquier otro pedido responde 403 `PASSWORD_CHANGE_REQUIRED`.
+- **Errores.** Los services devuelven `domain.Error` (`Validation`, `FieldError`, `NotFound`, `Forbidden`, `Conflict`, …). `handlers/utils.go` los traduce a 400/401/403/404/409/413/503. Cualquier otro error es un 500 con mensaje genérico: **nunca** se devuelve el mensaje de la base. Si el cliente cortó el pedido (`context.Canceled`), se responde 499 y se loguea como INFO. `postgres/pgutil.go → mapErr` traduce los códigos de Postgres.
+- **Logs.** slog en JSON, con `request_id`, `user_id` y `hotel_id`. **Nunca** se loguean contraseñas, tokens, cuerpos de pedidos ni fotos.
+- **Listados.** Todo listado tiene `LIMIT`. Los paginados usan cursor (`?before=`): los nuevos responden `{items, nextCursor}`; `/orders` y `/users` mantienen el array y mandan el cursor en el header `X-Next-Cursor`.
+- **POST idempotentes.** En controles, consumos y novedades el `id` es un UUID que genera el cliente. Se inserta con `ON CONFLICT (id) DO NOTHING`. La primera vez responde 201; si ya existía en el hotel, 200; si el `id` es de otro hotel, 409 `ID_TAKEN`.
 
 ---
 
-## ⚙️ Variables de Entorno y Configuración
+## 🗄️ Base de datos y migraciones
 
-| Variable | Descripción | Valor por Defecto / Ejemplo |
+- Las migraciones son versionadas y van embebidas en el binario: `internal/adapters/repository/postgres/migrations/NNNNN_nombre.sql`, con `-- +goose Up` y `-- +goose Down`. Las que necesitan variables de entorno son migraciones Go en `migrations.go` (versiones 3 y 5).
+- **La API no migra sola.** Al arrancar verifica que el esquema esté al menos en `postgres.RequiredSchemaVersion`. Si una migración nueva es de expansión y la API la necesita, **subí ese número**.
+- **Expansión y contracción.**
+  - Tanda A (00001–00012) se aplica **antes** del deploy y es aditiva: columnas nullable, tablas nuevas, backfill.
+  - Tanda B (00013 en adelante, contracción) se aplica **después** del deploy: NOT NULL, UNIQUE, CHECK.
+  - Nunca se borran columnas en la misma migración que las reemplaza.
+- **Primero en una rama de Neon.** Toda migración se prueba en una rama creada desde producción, con `go run ./cmd/migrate up-to N` y los tests de integración. Recién después, y con OK explícito, se aplica en producción.
+- **Convenciones.**
+  - Tablas nuevas con `UUID` (`gen_random_uuid()`, o el id que genera el cliente). `users.id` y `orders.id` siguen siendo texto.
+  - Toda tabla con datos de un hotel tiene `hotel_id NOT NULL` y un índice que empieza por `hotel_id`.
+  - `TIMESTAMPTZ` para instantes, `DATE` (día local del hotel) para fechas de día, `NUMERIC` para lecturas y rangos.
+- **Aprovisionamiento de hoteles.** `sigema_provision_hotel(hotel)` carga los catálogos, equipos, plantillas de control y medidores por defecto. Lo llama `POST /v1/hotels`. Un módulo nuevo con datos por defecto lo extiende con `CREATE OR REPLACE` en su migración, y lo mismo hace en `mock/store.go` (`provisioners`).
+- **Datos derivados no se guardan.** El consumo se calcula con `LEAD()`, y los reportes desde `orders`.
+- **Seed de desarrollo.** `go run ./cmd/migrate seed` (se niega a correr con `APP_ENV=production`) carga dos hoteles y usuarios de cada rol (contraseña `sigema-dev-123`), más datos de ejemplo de cada módulo (`devseed_*.go`).
+
+---
+
+## ⚙️ Variables de entorno
+
+| Variable | Dónde | Descripción |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | Cadena de conexión PostgreSQL (Requerida en producción) | `postgres://user:pass@ep-xyz.neon.tech/neondb?sslmode=require` |
-| `PORT` | Puerto de escucha HTTP | `8080` |
+| `DATABASE_URL` | API y migrate | Conexión a PostgreSQL (requerida). |
+| `JWT_SECRET` | API | Al menos 32 caracteres aleatorios (requerida). En Render con `sync: false`. |
+| `JWT_TTL` | API | Duración del token (por defecto `12h`). |
+| `PORT` | API | Puerto HTTP (por defecto `8080`). |
+| `CORS_ALLOWED_ORIGINS` | API | Orígenes del front separados por coma. Si está vacía: `localhost:3000`, el front en Vercel y la app Capacitor (`handlers.DefaultAllowedOrigins`). Sin comodines. |
+| `APP_ENV` | API y migrate | `production` bloquea el seed de desarrollo y los tests de integración. |
+| `FIREBASE_CREDENTIALS_JSON` / `FIREBASE_CREDENTIALS_FILE` | API | Cuenta de servicio de Firebase. Sin ella, los push quedan en el log. |
+| `FIREBASE_STORAGE_BUCKET` | API | Bucket de las fotos. Sin él, las fotos nuevas van en `photo_base64` (compatibilidad). |
+| `INITIAL_HOTEL_NAME`, `INITIAL_HOTEL_ROOMS`, `INITIAL_HOTEL_SLUG`, `INITIAL_HOTEL_CITY` | migrate (solo la primera vez) | Hotel al que se asignan los datos que ya existían. |
+| `MIGRATION_TEMP_PASSWORD` | migrate (solo la primera vez) | Contraseña temporal para los usuarios sin contraseña (mínimo 8 caracteres). **Nunca en el código ni en git.** |
+| `SUPERADMIN_USERNAME`, `SUPERADMIN_NAME`, `SUPERADMIN_PASSWORD` | `migrate create-superadmin` | Primer SUPERADMIN (tiene que cambiar la contraseña al entrar). |
+| `TEST_DATABASE_URL` | tests | Base descartable para los tests de integración de `postgres`. |
 
 ---
 
-## 🧪 Pruebas Unitarias e Integrales
+## 🧪 Pruebas
 
-El proyecto cuenta con 13 suites de pruebas automatizadas en `internal/adapters/handlers/handlers_test.go` que validan cada endpoint REST utilizando el adaptador `mock`.
-
-### Comandos de Desarrollo:
+- `internal/adapters/handlers/*_test.go` prueban la API completa sobre los repos `mock`: camino feliz, validaciones, permisos por rol, aislamiento entre hotel A y B, contraseña incorrecta, token vencido o con firma inválida, números de orden concurrentes, POST idempotentes, fotos, Inicio y reportes.
+- `internal/core/domain/*_test.go` prueban la cuenta del consumo (incluida ocupación 0 y cambio de medidor) y las validaciones de lecturas.
+- `internal/adapters/repository/postgres/integration_test.go` corre contra Postgres real **solo si** hay `TEST_DATABASE_URL`. Cubre migraciones up/down/up, hotel nuevo aprovisionado, números concurrentes, idempotencia, `LEAD()` y reportes.
 
 ```bash
-# Ejecutar todas las pruebas unitarias e integrales
-go test -v ./...
-
-# Ejecutar el servidor en modo desarrollo
-go run ./cmd/api
-
-# Compilar el binario del proyecto
+go test -race ./...                                    # unitarias y de API (sin base)
+TEST_DATABASE_URL='postgres://…rama-neon…' go test ./internal/adapters/repository/postgres/ -run Integration -v
+go run ./cmd/migrate status                            # estado de migraciones (DATABASE_URL)
+go run ./cmd/migrate up-to 12                          # tanda A, antes del deploy
+go run ./cmd/migrate up                                # tanda B, después del deploy
+go run ./cmd/api                                       # servidor
 go build -o sigema-api ./cmd/api
 ```
 
 ---
 
-## 🤖 Instrucciones para Agentes de IA
+## 🤖 Instrucciones para agentes de IA
 
-Cuando trabajes en este proyecto:
-1. **Preserva la Arquitectura Hexagonal**: NUNCA importes adaptadores (`internal/adapters/...`) dentro del dominio o servicios core (`internal/core/...`).
-2. **Flujo de Modificación**:
-   - 1º Definir/modificar entidad en `domain/`
-   - 2º Actualizar contrato en `ports/`
-   - 3º Implementar en `services/`
-   - 4º Implementar persistencia en `postgres/` y en `mock/`
-   - 5º Crear/actualizar handler HTTP en `handlers/`
-   - 6º Registrar endpoint en `router.go`
-3. **Manejo de Errores & Respuestas HTTP**: Retorna JSON estructurado con códigos apropiados (`400 Bad Request`, `401 Unauthorized`, `404 Not Found`, `500 Internal Error`).
-4. **Verificación Obligatoria**: Tras realizar cualquier cambio, ejecuta `go test -v ./...` y confirma que los 13 test suites sigan pasando en verde.
+1. **Preservá la arquitectura hexagonal.** Nunca importes `internal/adapters/...` desde `internal/core/...`.
+2. **Flujo para un cambio:**
+   1. Entidad y validaciones en `domain/`.
+   2. Contrato en `ports/`.
+   3. Caso de uso en `services/`, con el chequeo de rol y hotel.
+   4. Migración nueva (nunca edites una ya aplicada), repo en `postgres/` y en `mock/`.
+   5. Handler en `handlers/`.
+   6. Ruta en `router.go` y armado en `cmd/api/main.go` y `handlers/helpers_test.go`.
+   7. Tests, incluido el aislamiento entre hoteles.
+   8. `docs/api.md`.
+3. **Todo pasa por el hotel.** Repos con `hotelID` en el `WHERE`, 404 para lo ajeno, `hotel_id` nunca del body.
+4. **Migraciones.** Expandir, desplegar, contraer. Nunca corras una migración contra producción sin probarla en una rama de Neon y sin OK explícito.
+5. **Verificación obligatoria.** Después de cualquier cambio, corré `gofmt -l .`, `go vet ./...` y `go test -race ./...`, y confirmá que todo pase.

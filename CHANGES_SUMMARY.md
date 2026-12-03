@@ -1,5 +1,7 @@
 # 📝 Resumen de Cambios e Integración - SIGEMA Backend
 
+> **Histórico.** Este resumen describe la versión anterior (un solo hotel, sin contraseñas). La API actual está en [`docs/api.md`](docs/api.md) y la arquitectura en [`AGENTS.md`](AGENTS.md).
+
 Este documento contiene el registro completo de la arquitectura, cambios realizados e integración entre el backend **`hotels-management-backend-service`** (Go - Arquitectura Hexagonal - PostgreSQL Neon) y el frontend **`hotel-management-web-app`** (Next.js).
 
 ---
