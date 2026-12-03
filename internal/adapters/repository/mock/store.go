@@ -48,6 +48,7 @@ type Store struct {
 	counters map[string]int
 	attach   []domain.StoredAttachment
 	subs     map[string]domain.PushSubscription
+	ctl      controlData
 }
 
 var defaultSectors = []string{

@@ -102,8 +102,23 @@ func newTestApp(t *testing.T) *testApp {
 		OrderHandler:        handlers.NewOrderHandler(orderService),
 		ReportHandler:       handlers.NewReportHandler(services.NewReportService(mock.NewReportRepository(store), orderRepo)),
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
+		ControlHandler: handlers.NewControlHandler(services.NewControlService(services.ControlDeps{
+			Controls: mock.NewControlRepository(store), Equipment: mock.NewEquipmentRepository(store),
+			Catalogs: catalogRepo, Hotels: hotelRepo, Attachments: mock.NewAttachmentRepository(store),
+			Storage: files, Clock: clock.Now,
+		})),
 	})
 	return &testApp{t: t, router: router, store: store, tokens: tokens, clock: clock, tok: map[string]string{}, push: push, files: files}
+}
+
+// setClock mueve el reloj y descarta los tokens emitidos con la hora anterior.
+func (a *testApp) setClock(t time.Time) {
+	a.clock.mu.Lock()
+	a.clock.t = t
+	a.clock.mu.Unlock()
+	a.tokMu.Lock()
+	a.tok = map[string]string{}
+	a.tokMu.Unlock()
 }
 
 // token devuelve un token válido del usuario (firmado como lo haría el login).

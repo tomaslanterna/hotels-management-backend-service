@@ -54,6 +54,8 @@ func duplicateMessage(constraint string) string {
 		return "ya existe un usuario con ese nombre de usuario"
 	case strings.Contains(constraint, "slug"):
 		return "ya existe un hotel con ese slug"
+	case strings.Contains(constraint, "code"):
+		return "ya existe un equipo con ese código"
 	case strings.Contains(constraint, "name"):
 		return "ya existe un registro con ese nombre"
 	case strings.Contains(constraint, "local_date"):

@@ -62,3 +62,19 @@ type NotificationService interface {
 	NotifyOrderAssigned(ctx context.Context, hotelID string, o domain.Order) error
 	NotifyOrderResolved(ctx context.Context, hotelID string, o domain.Order) error
 }
+
+type ControlService interface {
+	Templates(ctx context.Context, p domain.Principal, t string, includeInactive bool) ([]domain.ControlTemplate, error)
+	Standards(ctx context.Context, p domain.Principal) ([]domain.Standard, error)
+	UpdateItem(ctx context.Context, p domain.Principal, id string, req domain.UpdateControlItemRequest) (*domain.ControlTemplateItem, error)
+	ListRuns(ctx context.Context, p domain.Principal, t, from, to string, q domain.PageQuery) (domain.Page[domain.ControlRun], error)
+	LatestRun(ctx context.Context, p domain.Principal, t string) (*domain.ControlRun, error)
+	GetRun(ctx context.Context, p domain.Principal, id string) (*domain.ControlRun, error)
+	// CreateRun devuelve created=false si el control ya existía (reintento).
+	CreateRun(ctx context.Context, p domain.Principal, req domain.CreateControlRunRequest) (*domain.ControlRun, bool, error)
+	AddRunPhoto(ctx context.Context, p domain.Principal, id string, data []byte) (*domain.Attachment, error)
+
+	ListEquipment(ctx context.Context, p domain.Principal, includeInactive bool) ([]domain.Equipment, error)
+	CreateEquipment(ctx context.Context, p domain.Principal, req domain.EquipmentRequest) (*domain.Equipment, error)
+	UpdateEquipment(ctx context.Context, p domain.Principal, id string, req domain.EquipmentRequest) (*domain.Equipment, error)
+}

@@ -2,8 +2,8 @@ package ports
 
 import (
 	"context"
-	"time"
 	"hotels-management-backend-service/internal/core/domain"
+	"time"
 )
 
 // Los métodos que trabajan sobre datos de un hotel reciben hotelID y lo usan en el
@@ -76,4 +76,30 @@ type NotificationRepository interface {
 	TokensForUsers(ctx context.Context, hotelID string, userIDs []string) ([]string, error)
 	// TokensForRoles: dispositivos de los usuarios activos del hotel con esos roles.
 	TokensForRoles(ctx context.Context, hotelID string, roles []domain.Role) ([]string, error)
+}
+
+type EquipmentRepository interface {
+	List(ctx context.Context, hotelID string, includeInactive bool) ([]domain.Equipment, error)
+	Get(ctx context.Context, hotelID, id string) (*domain.Equipment, error)
+	Create(ctx context.Context, hotelID string, req domain.EquipmentRequest) (*domain.Equipment, error)
+	Update(ctx context.Context, hotelID, id string, req domain.EquipmentRequest) (*domain.Equipment, error)
+}
+
+type ControlRepository interface {
+	// ListTemplates devuelve las plantillas con sus ítems (t vacío = todos los tipos).
+	ListTemplates(ctx context.Context, hotelID string, t domain.ControlType, includeInactive bool) ([]domain.ControlTemplate, error)
+	// GetTemplate incluye los ítems inactivos.
+	GetTemplate(ctx context.Context, hotelID, id string) (*domain.ControlTemplate, error)
+	// UpdateItem bloquea el ítem, llama a change y, si devuelve un ítem, lo guarda
+	// y sube la versión de la plantilla en la misma transacción.
+	UpdateItem(ctx context.Context, hotelID, id string, change func(cur domain.ControlTemplateItem) (*domain.ControlTemplateItem, error)) (*domain.ControlTemplateItem, error)
+	// CreateRun es idempotente por id: si ya existe en el hotel devuelve
+	// created=false; si el id es de otro hotel, Conflict.
+	CreateRun(ctx context.Context, run domain.NewControlRun) (created bool, err error)
+	// GetRun incluye los valores.
+	GetRun(ctx context.Context, hotelID, id string) (*domain.ControlRun, error)
+	// ListRuns devuelve resúmenes (sin valores), del más nuevo al más viejo.
+	ListRuns(ctx context.Context, hotelID string, f domain.ControlRunFilter, q domain.PageQuery) (domain.Page[domain.ControlRun], error)
+	// LatestRun devuelve nil si no hay ninguno (con valores).
+	LatestRun(ctx context.Context, hotelID string, t domain.ControlType) (*domain.ControlRun, error)
 }

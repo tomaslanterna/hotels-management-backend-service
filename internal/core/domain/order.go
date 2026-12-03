@@ -65,19 +65,19 @@ type OrderFilter struct {
 }
 
 type CreateOrderRequest struct {
-	ApplicantName string   `json:"applicantName"`
-	Priority      string   `json:"priority"`
-	Location      string   `json:"location"`
-	SectorID      *string  `json:"sectorId"`
-	PlaceDetail   *string  `json:"placeDetail"`
-	FailureType   string   `json:"failureType"`
-	FailureTypeID *string  `json:"failureTypeId"`
-	Description   string   `json:"description"`
-	Observations  string   `json:"observations"`
-	PhotoBase64   *string  `json:"photoBase64"`
-	OperatorName  *string  `json:"operatorName"`
-	AssignedToID  *string  `json:"assignedToId"`
-	Status        string   `json:"status,omitempty"`
+	ApplicantName string  `json:"applicantName"`
+	Priority      string  `json:"priority"`
+	Location      string  `json:"location"`
+	SectorID      *string `json:"sectorId"`
+	PlaceDetail   *string `json:"placeDetail"`
+	FailureType   string  `json:"failureType"`
+	FailureTypeID *string `json:"failureTypeId"`
+	Description   string  `json:"description"`
+	Observations  string  `json:"observations"`
+	PhotoBase64   *string `json:"photoBase64"`
+	OperatorName  *string `json:"operatorName"`
+	AssignedToID  *string `json:"assignedToId"`
+	Status        string  `json:"status,omitempty"`
 }
 
 type CreateOrderResponse struct {

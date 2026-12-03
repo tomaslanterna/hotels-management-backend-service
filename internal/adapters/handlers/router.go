@@ -19,6 +19,7 @@ type RouterConfig struct {
 	OrderHandler        *OrderHandler
 	ReportHandler       *ReportHandler
 	NotificationHandler *NotificationHandler
+	ControlHandler      *ControlHandler
 }
 
 func NewRouter(cfg RouterConfig) http.Handler {
@@ -88,6 +89,19 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Patch("/orders/{id}/status", cfg.OrderHandler.UpdateOrderStatus)
 			r.Get("/orders/{id}/events", cfg.OrderHandler.GetOrderEvents)
 			r.Post("/orders/{id}/attachments", cfg.OrderHandler.UploadPhoto)
+
+			// Controles (check list diario, rutina SAC + piscina), estándares y equipos
+			r.Get("/control-templates", cfg.ControlHandler.ListTemplates)
+			r.Patch("/control-template-items/{id}", cfg.ControlHandler.UpdateItem)
+			r.Get("/standards", cfg.ControlHandler.ListStandards)
+			r.Get("/control-runs", cfg.ControlHandler.ListRuns)
+			r.Get("/control-runs/latest", cfg.ControlHandler.LatestRun)
+			r.Get("/control-runs/{id}", cfg.ControlHandler.GetRun)
+			r.Post("/control-runs", cfg.ControlHandler.CreateRun)
+			r.Post("/control-runs/{id}/attachments", cfg.ControlHandler.UploadRunPhoto)
+			r.Get("/equipment", cfg.ControlHandler.ListEquipment)
+			r.Post("/equipment", cfg.ControlHandler.CreateEquipment)
+			r.Patch("/equipment/{id}", cfg.ControlHandler.UpdateEquipment)
 
 			// Reportes
 			r.Get("/reports/summary", cfg.ReportHandler.GetSummary)

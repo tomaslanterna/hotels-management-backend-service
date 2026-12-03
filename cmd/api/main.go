@@ -103,6 +103,10 @@ func run() error {
 		Storage: fileStorage, Notifier: notificationService,
 	})
 	reportService := services.NewReportService(reportRepo, orderRepo)
+	controlService := services.NewControlService(services.ControlDeps{
+		Controls: postgres.NewControlRepository(db), Equipment: postgres.NewEquipmentRepository(db),
+		Catalogs: catalogRepo, Hotels: hotelRepo, Attachments: attachmentRepo, Storage: fileStorage,
+	})
 
 	// 5. HTTP
 	router := handlers.NewRouter(handlers.RouterConfig{
@@ -114,6 +118,7 @@ func run() error {
 		OrderHandler:        handlers.NewOrderHandler(orderService),
 		ReportHandler:       handlers.NewReportHandler(reportService),
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
+		ControlHandler:      handlers.NewControlHandler(controlService),
 	})
 
 	server := &http.Server{
