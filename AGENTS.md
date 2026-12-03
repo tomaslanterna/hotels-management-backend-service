@@ -97,7 +97,7 @@ render.yaml              # Deploy en Render
 | `JWT_SECRET` | API | Al menos 32 caracteres aleatorios (requerida). En Render con `sync: false`. |
 | `JWT_TTL` | API | Duración del token (por defecto `12h`). |
 | `PORT` | API | Puerto HTTP (por defecto `8080`). |
-| `CORS_ALLOWED_ORIGINS` | API | Orígenes del front separados por coma (por defecto `localhost:3000`). |
+| `CORS_ALLOWED_ORIGINS` | API | Orígenes del front separados por coma. Si está vacía: `localhost:3000`, el front en Vercel y la app Capacitor (`handlers.DefaultAllowedOrigins`). Sin comodines. |
 | `APP_ENV` | API y migrate | `production` bloquea el seed de desarrollo y los tests de integración. |
 | `FIREBASE_CREDENTIALS_JSON` / `FIREBASE_CREDENTIALS_FILE` | API | Cuenta de servicio de Firebase. Sin ella, los push quedan en el log. |
 | `FIREBASE_STORAGE_BUCKET` | API | Bucket de las fotos. Sin él, las fotos nuevas van en `photo_base64` (compatibilidad). |

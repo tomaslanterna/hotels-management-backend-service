@@ -25,6 +25,19 @@ type RouterConfig struct {
 	HomeHandler         *HomeHandler
 }
 
+// DefaultAllowedOrigins se usa si CORS_ALLOWED_ORIGINS está vacía: el front en
+// desarrollo, el front en Vercel y la app Capacitor (iOS usa capacitor://localhost;
+// Android, http o https://localhost según la versión). No se aceptan comodines
+// como https://* ni https://*.vercel.app: cualquiera puede publicar en Vercel.
+var DefaultAllowedOrigins = []string{
+	"http://localhost:3000",
+	"http://127.0.0.1:3000",
+	"https://hotels-management-web-app.vercel.app",
+	"capacitor://localhost",
+	"http://localhost",
+	"https://localhost",
+}
+
 func NewRouter(cfg RouterConfig) http.Handler {
 	r := chi.NewRouter()
 
@@ -33,7 +46,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 
 	origins := cfg.AllowedOrigins
 	if len(origins) == 0 {
-		origins = []string{"http://localhost:3000", "http://127.0.0.1:3000"}
+		origins = DefaultAllowedOrigins
 	}
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: origins,

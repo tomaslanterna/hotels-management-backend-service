@@ -42,8 +42,11 @@ func (s *notificationService) Subscribe(ctx context.Context, p domain.Principal,
 	if err := s.repo.SaveSubscription(ctx, domain.PushSubscription{
 		HotelID: p.HotelID, Token: token, UserID: p.UserID, UserName: creds.Name, UserRole: p.Role, DeviceType: device,
 	}); err != nil {
+		// sin el token: identifica un dispositivo y no hace falta para diagnosticar
+		slog.ErrorContext(ctx, "no se pudo guardar la suscripción push", "user_id", p.UserID, "hotel_id", p.HotelID, "role", p.Role, "device", device, "error", err)
 		return nil, err
 	}
+	slog.InfoContext(ctx, "suscripción push registrada", "user_id", p.UserID, "hotel_id", p.HotelID, "role", p.Role, "device", device)
 	return &domain.GenericResponse{Status: "success", Message: "Suscripción a notificaciones registrada exitosamente"}, nil
 }
 
@@ -96,6 +99,7 @@ func (s *notificationService) NotifyOrderResolved(ctx context.Context, hotelID s
 
 func (s *notificationService) dispatch(ctx context.Context, hotelID, title, body string, data map[string]string, tokens []string) error {
 	if len(tokens) == 0 {
+		slog.InfoContext(ctx, "push sin dispositivos registrados", "hotel_id", hotelID, "type", data["type"], "order_id", data["orderId"])
 		return nil
 	}
 	if s.sender == nil {

@@ -19,13 +19,24 @@ func NewNotificationRepository(db *sql.DB) ports.NotificationRepository {
 }
 
 func (r *notificationRepository) SaveSubscription(ctx context.Context, s domain.PushSubscription) error {
-	_, err := r.db.ExecContext(ctx, `
+	// UPDATE y después INSERT en vez de ON CONFLICT (token): en producción la
+	// tabla puede venir de un CREATE TABLE IF NOT EXISTS anterior sin UNIQUE
+	// en token, y ahí ON CONFLICT falla.
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE push_subscriptions
+		SET hotel_id = $2, user_id = $3, user_name = $4, user_role = $5, user_group = $5,
+		    device_type = $6, created_at = now()
+		WHERE token = $1`,
+		s.Token, s.HotelID, s.UserID, s.UserName, string(s.UserRole), s.DeviceType)
+	if err != nil {
+		return wrap(err, "actualizando suscripción push")
+	}
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		return nil
+	}
+	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO push_subscriptions (token, hotel_id, user_id, user_name, user_role, user_group, device_type)
-		VALUES ($1, $2, $3, $4, $5, $5, $6)
-		ON CONFLICT (token) DO UPDATE
-		SET hotel_id = EXCLUDED.hotel_id, user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name,
-		    user_role = EXCLUDED.user_role, user_group = EXCLUDED.user_group,
-		    device_type = EXCLUDED.device_type, created_at = now()`,
+		VALUES ($1, $2, $3, $4, $5, $5, $6)`,
 		s.Token, s.HotelID, s.UserID, s.UserName, string(s.UserRole), s.DeviceType)
 	return wrap(err, "guardando suscripción push")
 }
