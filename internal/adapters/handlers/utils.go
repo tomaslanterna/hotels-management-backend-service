@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,6 +51,11 @@ var kindStatus = map[domain.ErrorKind]int{
 
 // writeError traduce un error a HTTP. Los errores que no son de dominio se
 // registran en el log y el cliente recibe un 500 genérico (nunca el mensaje de la base).
+// StatusClientClosedRequest (499, la convención de nginx) se usa cuando el
+// cliente cancela el pedido antes de la respuesta. Nadie la llega a leer: sirve
+// para que el log de pedidos no la cuente como error del servidor.
+const StatusClientClosedRequest = 499
+
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	if de, ok := domain.AsError(err); ok {
 		code := kindStatus[de.Kind]
@@ -61,6 +67,13 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 			resp.Code = string(de.Kind)
 		}
 		respondWithJSON(w, code, resp)
+		return
+	}
+	// El cliente cortó el pedido (cambió de pantalla, cerró la app): no es una
+	// falla del servidor, así que no va como 500 ni como ERROR en el log.
+	if errors.Is(err, context.Canceled) && r.Context().Err() != nil {
+		logger(r).Info("pedido cancelado por el cliente")
+		w.WriteHeader(StatusClientClosedRequest)
 		return
 	}
 	logger(r).Error("error interno", "err", err)
