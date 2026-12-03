@@ -365,6 +365,9 @@ type ControlValueInput struct {
 type ControlRunFilter struct {
 	Type     ControlType
 	From, To *Date // local_date, ambos inclusive
+	// WithValues trae los valores de cada control (sin fotos), para listados
+	// que muestran números por fila, como el historial de la piscina.
+	WithValues bool
 }
 
 // NewControlRun es lo que se guarda.

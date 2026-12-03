@@ -183,7 +183,7 @@ Las claves (`key`) son estables y sirven para armar el formulario, por ejemplo `
 | GET | `/control-templates?type=&includeInactive=` | Array de plantillas con sus ítems. |
 | GET | `/standards` | Ítems numéricos con su rango: `[ { itemId, templateId, templateType, templateName, section, key, label, unit, normalMin, normalMax } ]` |
 | PATCH | `/control-template-items/{id}` | ADMIN. `{ label?, unit?, normalMin?, normalMax?, position?, active? }`; mandá `null` para borrar el mínimo, el máximo o la unidad. Solo los ítems `NUMBER` tienen rango. Sube la `version` de la plantilla. Los controles ya cargados conservan el estándar con el que se guardaron. |
-| GET | `/control-runs?type=&from=&to=&limit=&before=` | `{items, nextCursor}`. Son resúmenes, sin `values`. |
+| GET | `/control-runs?type=&from=&to=&limit=&before=&withValues=` | `{items, nextCursor}`. Son resúmenes, sin `values`; con `withValues=true` cada control trae sus `values` (nunca las fotos), por ejemplo para el historial de la piscina. |
 | GET | `/control-runs/latest?type=` | `{ "run": ControlRun \| null }`, con valores. |
 | GET | `/control-runs/{id}` | `ControlRun` con `values` y `photos`. |
 | POST | `/control-runs` | Ver abajo. |

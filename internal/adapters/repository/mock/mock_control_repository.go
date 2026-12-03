@@ -339,7 +339,7 @@ func (r *controlRepository) ListRuns(_ context.Context, hotelID string, f domain
 			page.NextCursor = domain.TimeCursor(last.PerformedAt, last.ID)
 			break
 		}
-		page.Items = append(page.Items, r.s.buildRun(row, false))
+		page.Items = append(page.Items, r.s.buildRun(row, f.WithValues))
 	}
 	return page, nil
 }

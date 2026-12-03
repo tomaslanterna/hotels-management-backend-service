@@ -70,7 +70,7 @@ type ControlService interface {
 	Templates(ctx context.Context, p domain.Principal, t string, includeInactive bool) ([]domain.ControlTemplate, error)
 	Standards(ctx context.Context, p domain.Principal) ([]domain.Standard, error)
 	UpdateItem(ctx context.Context, p domain.Principal, id string, req domain.UpdateControlItemRequest) (*domain.ControlTemplateItem, error)
-	ListRuns(ctx context.Context, p domain.Principal, t, from, to string, q domain.PageQuery) (domain.Page[domain.ControlRun], error)
+	ListRuns(ctx context.Context, p domain.Principal, t, from, to string, withValues bool, q domain.PageQuery) (domain.Page[domain.ControlRun], error)
 	LatestRun(ctx context.Context, p domain.Principal, t string) (*domain.ControlRun, error)
 	GetRun(ctx context.Context, p domain.Principal, id string) (*domain.ControlRun, error)
 	// CreateRun devuelve created=false si el control ya existía (reintento).

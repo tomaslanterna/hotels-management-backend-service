@@ -98,9 +98,15 @@ func TestPoolRoutineCreate(t *testing.T) {
 	}
 	var page domain.Page[domain.ControlRun]
 	expect(t, app.do("GET", "/v1/control-runs?type=POOL_ROUTINE", mock.UserTechA, nil), http.StatusOK, &page)
-	if len(page.Items) != 2 {
-		t.Fatalf("historial: %d", len(page.Items))
+	if len(page.Items) != 2 || page.Items[0].Values != nil {
+		t.Fatalf("historial sin valores: %+v", page.Items)
 	}
+	// el historial de la piscina muestra pH y temperatura por fila
+	expect(t, app.do("GET", "/v1/control-runs?type=POOL_ROUTINE&withValues=true", mock.UserTechA, nil), http.StatusOK, &page)
+	if len(page.Items) != 2 || len(page.Items[0].Values) != 14 || len(page.Items[1].Values) != 11 {
+		t.Fatalf("historial con valores: %+v", page.Items)
+	}
+	expect(t, app.do("GET", "/v1/control-runs?withValues=quizas", mock.UserTechA, nil), http.StatusBadRequest, nil)
 }
 
 func TestPoolRoutineInvalidState(t *testing.T) {

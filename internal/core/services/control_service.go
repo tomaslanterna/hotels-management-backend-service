@@ -90,8 +90,8 @@ func (s *controlService) UpdateItem(ctx context.Context, p domain.Principal, id 
 	return s.d.Controls.UpdateItem(ctx, p.HotelID, id, req.Apply)
 }
 
-func (s *controlService) ListRuns(ctx context.Context, p domain.Principal, t, from, to string, q domain.PageQuery) (domain.Page[domain.ControlRun], error) {
-	var f domain.ControlRunFilter
+func (s *controlService) ListRuns(ctx context.Context, p domain.Principal, t, from, to string, withValues bool, q domain.PageQuery) (domain.Page[domain.ControlRun], error) {
+	f := domain.ControlRunFilter{WithValues: withValues}
 	if err := requireStaff(p); err != nil {
 		return domain.Page[domain.ControlRun]{}, err
 	}

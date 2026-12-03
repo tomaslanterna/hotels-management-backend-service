@@ -220,9 +220,14 @@ func TestIntegration(t *testing.T) {
 			len(last.Values) != 10 || last.DownCount != 1 || last.OutOfRangeCount != 0 {
 			t.Fatalf("último control de la planilla: %+v %v", last, err)
 		}
-		page, err := repo.ListRuns(ctx, seedHotelA, domain.ControlRunFilter{Type: domain.ControlPoolRoutine}, domain.PageQuery{Limit: 50})
+		page, err := repo.ListRuns(ctx, seedHotelA, domain.ControlRunFilter{Type: domain.ControlPoolRoutine, WithValues: true}, domain.PageQuery{Limit: 50})
 		if err != nil || len(page.Items) < 19 {
 			t.Fatalf("historial: %d %v", len(page.Items), err)
+		}
+		for _, r := range page.Items {
+			if len(r.Values) < 10 {
+				t.Fatalf("historial con valores: %s tiene %d", r.LocalDate, len(r.Values))
+			}
 		}
 		out := 0
 		for _, r := range page.Items {
