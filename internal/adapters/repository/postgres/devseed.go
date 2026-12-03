@@ -47,6 +47,10 @@ func RunDevSeed(ctx context.Context, db *sql.DB, hash func(string) (string, erro
 		{"usr-admin", hotels[0].id, "Juan Pérez", "admin", "ADMIN", "Administrador de Mantenimiento", "Jefe de Mantenimiento", "Administración General"},
 		{"usr-tecnico", hotels[0].id, "Carlos Gómez", "tecnico", "TECHNICIAN", "Técnico de Mantenimiento", "Técnico de Mantenimiento", "Mantenimiento & Reparaciones"},
 		{"usr-colaborador", hotels[0].id, "Ana López", "colaborador", "APPLICANT", "Personal de Sector / Habitación", "Gobernanta / Personal de Piso", "Habitaciones & Pisos"},
+		// operadores de la planilla de la piscina (devseed_pool.go)
+		{"usr-alvaro", hotels[0].id, "Álvaro Ferreira", "alvaro.ferreira", "TECHNICIAN", "Técnico de Mantenimiento", "Técnico de Mantenimiento", "Mantenimiento & Reparaciones"},
+		{"usr-npintos", hotels[0].id, "N. Pintos", "n.pintos", "TECHNICIAN", "Técnico de Mantenimiento", "Técnico de Mantenimiento", "Mantenimiento & Reparaciones"},
+		{"usr-emiliano", hotels[0].id, "Emiliano Rodríguez", "emiliano.rodriguez", "TECHNICIAN", "Técnico de Mantenimiento", "Técnico de Mantenimiento", "Mantenimiento & Reparaciones"},
 		{"usr-admin-playa", hotels[1].id, "Lucía Martínez", "admin.playa", "ADMIN", "Administrador de Mantenimiento", "Jefa de Mantenimiento", "Administración General"},
 		{"usr-tecnico-playa", hotels[1].id, "Diego Silva", "tecnico.playa", "TECHNICIAN", "Técnico de Mantenimiento", "Técnico de Mantenimiento", "Mantenimiento & Reparaciones"},
 	}

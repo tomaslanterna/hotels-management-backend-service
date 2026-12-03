@@ -93,7 +93,7 @@ func TestIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 		tpls, err := postgres.NewControlRepository(db).ListTemplates(ctx, h.ID, "", false)
-		if err != nil || len(tpls) != 2 {
+		if err != nil || len(tpls) != 3 {
 			t.Fatalf("plantillas: %v %v", len(tpls), err)
 		}
 		for _, tpl := range tpls {
@@ -102,6 +102,9 @@ func TestIntegration(t *testing.T) {
 			}
 			if tpl.Type == domain.ControlHotWaterRoutine && len(tpl.Items) < 30 {
 				t.Fatalf("SAC con %d ítems", len(tpl.Items))
+			}
+			if tpl.Type == domain.ControlPoolRoutine && len(tpl.Items) != 14 {
+				t.Fatalf("piscina con %d ítems", len(tpl.Items))
 			}
 		}
 		meters, err := postgres.NewConsumptionRepository(db).Meters(ctx, h.ID, false)
@@ -206,6 +209,51 @@ func TestIntegration(t *testing.T) {
 			if v.Key == "temp:C1" && (v.NormalMax == nil || *v.NormalMax != 65 || !v.OutOfRange) {
 				t.Fatalf("el control cambió su estándar: %+v", v)
 			}
+		}
+	})
+
+	t.Run("rutina de piscina", func(t *testing.T) {
+		repo := postgres.NewControlRepository(db)
+		// el seed carga la planilla: el último es el del 1/12, sin temperatura
+		last, err := repo.LatestRun(ctx, seedHotelA, domain.ControlPoolRoutine)
+		if err != nil || last == nil || last.LocalDate != "2026-12-01" || last.OperatorName != "Emiliano Rodríguez" ||
+			len(last.Values) != 10 || last.DownCount != 1 || last.OutOfRangeCount != 0 {
+			t.Fatalf("último control de la planilla: %+v %v", last, err)
+		}
+		page, err := repo.ListRuns(ctx, seedHotelA, domain.ControlRunFilter{Type: domain.ControlPoolRoutine}, domain.PageQuery{Limit: 50})
+		if err != nil || len(page.Items) < 19 {
+			t.Fatalf("historial: %d %v", len(page.Items), err)
+		}
+		out := 0
+		for _, r := range page.Items {
+			out += r.OutOfRangeCount
+		}
+		if out != 6 { // pH 6,8 o 7,8 en 6 filas
+			t.Fatalf("pH fuera de rango en %d controles", out)
+		}
+
+		tpls, err := repo.ListTemplates(ctx, seedHotelA, domain.ControlPoolRoutine, false)
+		if err != nil || len(tpls) != 1 {
+			t.Fatalf("plantilla: %v", err)
+		}
+		values, err := domain.BuildValues(tpls[0].Items, []domain.ControlValueInput{
+			{Key: "num:ph", Number: ptr(7.4)}, {Key: "state:BOMBA", State: ptr("FAIL")},
+			{Key: "state:C3", State: ptr("IN_SERVICE")}, {Key: "state:V-ASP", State: ptr("OPEN")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := domain.NewControlRun{ID: uuid.NewString(), HotelID: seedHotelA, TemplateID: tpls[0].ID, TemplateVersion: tpls[0].Version,
+			OperatorID: "usr-tecnico", Shift: domain.ShiftNight, PerformedAt: time.Now(), LocalDate: domain.DateOf(time.Now()), Values: values}
+		if _, err := repo.CreateRun(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+		got, err := repo.GetRun(ctx, seedHotelA, run.ID)
+		if err != nil || got.DownCount != 1 || got.OutOfRangeCount != 0 || len(got.Values) != 4 {
+			t.Fatalf("control con la bomba en falla: %+v %v", got, err)
+		}
+		if other, err := repo.LatestRun(ctx, seedHotelB, domain.ControlPoolRoutine); err != nil || other != nil {
+			t.Fatalf("el hotel B ve controles del A: %+v %v", other, err)
 		}
 	})
 

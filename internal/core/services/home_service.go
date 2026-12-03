@@ -118,7 +118,7 @@ func (s *homeService) consumption(ctx context.Context, hotelID string, today dom
 
 func (s *homeService) alerts(ctx context.Context, hotelID string) (*domain.HomeAlerts, error) {
 	out := &domain.HomeAlerts{OutOfRange: []domain.HomeAlert{}, Down: []domain.HomeAlert{}}
-	for _, t := range []domain.ControlType{domain.ControlDailyChecklist, domain.ControlHotWaterRoutine} {
+	for _, t := range domain.ControlTypes {
 		run, err := s.d.Controls.LatestRun(ctx, hotelID, t)
 		if err != nil {
 			return nil, err
@@ -134,7 +134,7 @@ func (s *homeService) alerts(ctx context.Context, hotelID string) (*domain.HomeA
 			if v.OutOfRange {
 				out.OutOfRange = append(out.OutOfRange, a)
 			}
-			if v.State != nil && v.State.Down() {
+			if v.State != nil && run.Type.Alerts(*v.State) {
 				out.Down = append(out.Down, a)
 			}
 		}

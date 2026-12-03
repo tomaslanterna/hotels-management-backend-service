@@ -62,6 +62,8 @@ func provisionControls(s *Store, hotelID string) {
 		{domain.SystemFire, "INC-J", "Bomba jockey (incendio)"}, {domain.SystemHVAC, "AA", "Aire acondicionado"},
 		{domain.SystemHotWater, "C1", "Caldera C1"}, {domain.SystemHotWater, "ACS", "Salida ACS"},
 		{domain.SystemHotWater, "BSC1", "Bomba BSC1"}, {domain.SystemPool, "C3", "Caldera C3 (piscina)"},
+		{domain.SystemPool, "FILTRO", "Filtro (piscina)"}, {domain.SystemPool, "BOMBA", "Bomba (piscina)"},
+		{domain.SystemPool, "TE", "Tablero eléctrico (piscina)"}, {domain.SystemPool, "CLOR", "Clorador (piscina)"},
 	} {
 		id := uuid.NewString()
 		code := e.code
@@ -110,6 +112,31 @@ func provisionControls(s *Store, hotelID string) {
 		{section: "Principal", key: "pump:BSC1", code: "BSC1", label: "Bomba BSC1", kind: domain.ItemKindState, opts: domain.StatesOnOff},
 		{section: "Piscina", key: "status:C3", code: "C3", label: "Caldera C3 · estado", kind: domain.ItemKindState, opts: domain.StatesInService},
 		{section: "Piscina", key: "temp:C3", code: "C3", label: "Caldera C3 · temperatura", kind: domain.ItemKindNumber, unit: "°C"},
+	})
+	// Igual que sigema_seed_hotel_pool (00014).
+	num := func(section, key, label, unit string) seedItem {
+		return seedItem{section: section, key: key, label: label, kind: domain.ItemKindNumber, unit: unit}
+	}
+	st := func(section, key, code, label string, opts domain.StateOptions) seedItem {
+		return seedItem{section: section, key: key, code: code, label: label, kind: domain.ItemKindState, opts: opts}
+	}
+	ph := num("Agua", "num:ph", "pH", "")
+	ph.min, ph.max = ptr(7.2), ptr(7.6)
+	addTemplate(domain.ControlPoolRoutine, "Rutina piscina", []domain.Shift{domain.ShiftMorning, domain.ShiftNight}, []seedItem{
+		ph,
+		num("Agua", "num:cl", "Cloro", "ppm"),
+		num("Agua", "num:temp", "Temperatura", "°C"),
+		num("Agua", "num:salt", "Sal", "ppm"),
+		st("Equipos", "state:FILTRO", "FILTRO", "Filtro", domain.StatesOkFail),
+		st("Equipos", "state:BOMBA", "BOMBA", "Bomba", domain.StatesOkFail),
+		st("Equipos", "state:TE", "TE", "Tablero eléctrico", domain.StatesOkFail),
+		st("Equipos", "state:CLOR", "CLOR", "Clorador", domain.StatesOkFail),
+		st("Equipos", "state:C3", "C3", "Caldera", domain.StatesInService),
+		st("Válvulas", "state:V-SKIM", "", "Skimmer", domain.StatesOpenClose),
+		st("Válvulas", "state:V-ASP", "", "Aspiración", domain.StatesOpenClose),
+		st("Válvulas", "state:V-FONDO", "", "Fondo", domain.StatesOpenClose),
+		num("Ajustes", "num:salt_add", "Sal agregada", "kg"),
+		num("Ajustes", "num:ph_add", "Corrector de pH", "L"),
 	})
 }
 

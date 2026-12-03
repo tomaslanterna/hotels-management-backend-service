@@ -140,21 +140,43 @@ Estados: `PENDING`, `IN_PROGRESS`, `RESOLVED`, `REJECTED`. Prioridades: `ALTA`, 
 | GET | `/orders/{id}/events` | Historial, del más nuevo al más viejo: `[ { id, kind: CREATED\|STATUS_CHANGED\|ASSIGNED\|EDITED\|COMMENT, fromStatus, toStatus, assignedToId, assignedToName, actorId, actorName, comment, createdAt } ]` |
 | POST | `/orders/{id}/attachments` | Multipart, campo `file`: JPEG, PNG o WEBP, de hasta 5 MB y como máximo 10 por orden. Responde `201 Attachment`. |
 
-## Controles: check list diario y rutina de agua caliente (SAC + piscina)
+## Controles: check list diario, rutina de agua caliente (SAC) y rutina piscina
 
-Son para ADMIN y TECHNICIAN. Cada hotel tiene dos plantillas:
+Son para ADMIN y TECHNICIAN. Cada hotel tiene tres plantillas:
 
 - **Check list diario** (`DAILY_CHECKLIST`), en los turnos `MORNING` y `NIGHT`. Registra ON/OFF del tablero y el generador, las bombas (presurización, elevadoras, cloacal, desagote), el sistema de incendio (bomba jockey y principal) y HVAC (aire acondicionado, inyección y extracción).
 - **Rutina agua caliente (SAC)** (`HOT_WATER_ROUTINE`), en el turno `MORNING`, con tres secciones:
   - **Principal**: C1 y C2 (estado y temperatura, 55–65 °C), T3, T4, bomba de calor (estado, BC1, BC2), ACS (50–60 °C), OSE, y las bombas BSC1–3 y BPC1–3.
   - **Solar**: PS, T1, T2, BR1–3 (temperatura y estado), BIS1, BST1, BPS1, BPR1 y BPR2.
-  - **Piscina**: C3, IS e IC.
+  - **Piscina**: C3, IS e IC (el agua caliente de la piscina).
+- **Rutina piscina** (`POOL_ROUTINE`), en los turnos `MORNING` y `NIGHT` (uno a la mañana y otro a la tarde/noche). Es la planilla «Rutina - PISCINA PRINCIPAL»:
+
+  | Sección | key | Ítem | Tipo |
+  | --- | --- | --- | --- |
+  | Agua | `num:ph` | pH | `NUMBER`, sin unidad, normal 7,2–7,6 |
+  | Agua | `num:cl` | Cloro | `NUMBER`, ppm |
+  | Agua | `num:temp` | Temperatura | `NUMBER`, °C |
+  | Agua | `num:salt` | Sal | `NUMBER`, ppm (opcional) |
+  | Equipos | `state:FILTRO`, `state:BOMBA`, `state:TE`, `state:CLOR` | Filtro, Bomba, Tablero eléctrico, Clorador | `STATE` `OK_FAIL` |
+  | Equipos | `state:C3` | Caldera (la C3) | `STATE` `IN_SERVICE` |
+  | Válvulas | `state:V-SKIM`, `state:V-ASP`, `state:V-FONDO` | Skimmer, Aspiración, Fondo | `STATE` `OPEN_CLOSED` |
+  | Ajustes | `num:salt_add` | Sal agregada | `NUMBER`, kg (opcional) |
+  | Ajustes | `num:ph_add` | Corrector de pH | `NUMBER`, L (opcional) |
+
+  Los rangos son provisorios y se editan desde Estándares. Ningún ítem es obligatorio en la API: lo que no se manda queda sin dato. El control de la tarde lo manda el front con `shift: "NIGHT"` (sin `shift`, entre las 14 y las 20 sería `AFTERNOON` y no llenaría el turno de Inicio).
 
 `ControlTemplate`: `{ id, type, name, expectedShifts, version, active, items: [ControlTemplateItem] }`
 
-`ControlTemplateItem`: `{ id, templateId, key, section, equipmentId, label, kind: STATE|NUMBER|TEXT, stateOptions: ON_OFF|IN_SERVICE|null, unit, normalMin, normalMax, position, active }`
+`ControlTemplateItem`: `{ id, templateId, key, section, equipmentId, label, kind: STATE|NUMBER|TEXT, stateOptions: ON_OFF|IN_SERVICE|OK_FAIL|OPEN_CLOSED|null, unit, normalMin, normalMax, position, active }`
 
-Las claves (`key`) son estables y sirven para armar el formulario, por ejemplo `state:GEN`, `status:C1`, `temp:C1`, `pump:BSC1`. Valores de estado: `ON_OFF` acepta `ON` y `OFF`; `IN_SERVICE` acepta `IN_SERVICE` y `OUT_OF_SERVICE`.
+Las claves (`key`) son estables y sirven para armar el formulario, por ejemplo `state:GEN`, `status:C1`, `temp:C1`, `pump:BSC1`, `num:ph`. Valores de estado (en mayúsculas o minúsculas):
+
+| `stateOptions` | Valores |
+| --- | --- |
+| `ON_OFF` | `ON`, `OFF` |
+| `IN_SERVICE` | `IN_SERVICE`, `OUT_OF_SERVICE` |
+| `OK_FAIL` | `OK` (Bien), `FAIL` (Falla) |
+| `OPEN_CLOSED` | `OPEN` (Abierta), `CLOSED` (Cerrada) |
 
 | Método | Ruta | Notas |
 | --- | --- | --- |
@@ -202,7 +224,7 @@ Las claves (`key`) son estables y sirven para armar el formulario, por ejemplo `
   "photos": [] }
 ```
 
-`downCount` cuenta los equipos en `OFF` o `OUT_OF_SERVICE`.
+`downCount` cuenta los equipos en `OFF`, `OUT_OF_SERVICE` o `FAIL`. Las válvulas (`OPEN`/`CLOSED`) no cuentan.
 
 ## Consumos (gas y agua)
 
@@ -283,7 +305,7 @@ Para ADMIN y TECHNICIAN.
 {
   "date": "2026-06-10",
   "hotel": { "id", "name", "slug", "totalRooms", "timezone" },
-  "routines": { "done": 2, "expected": 3, "items": [
+  "routines": { "done": 2, "expected": 5, "items": [
       { "type": "DAILY_CHECKLIST", "templateId", "templateName", "shift": "MORNING", "done": true,
         "runId": "…", "doneAt": "…", "doneBy": "Carlos Gómez" } ] },
   "consumption": { "done": true, "readingId": "…", "doneAt": "…", "doneBy": "…" },
@@ -293,8 +315,8 @@ Para ADMIN y TECHNICIAN.
 }
 ```
 
-- **Rutinas:** se espera un control por cada turno de cada plantilla activa (check list mañana y noche, SAC mañana = 3). Cuenta como hecha si hay un control de ese turno con fecha de hoy.
-- **Alertas:** salen del último control de cada tipo. `HomeAlert` es `{ runId, type, performedAt, itemId, key, section, label, state, number, unit, normalMin, normalMax }`.
+- **Rutinas:** se espera un control por cada turno de cada plantilla activa (check list mañana y noche, SAC mañana, piscina mañana y noche = 5). Cuenta como hecha si hay un control de ese turno con fecha de hoy.
+- **Alertas:** salen del último control de cada tipo. `outOfRange` son los números fuera de su rango (en la piscina, el pH). `down` son los equipos en `OFF`, `OUT_OF_SERVICE` o `FAIL`; en la rutina piscina solo `FAIL`, porque la caldera de la piscina pasa meses fuera de servicio. `HomeAlert` es `{ runId, type, performedAt, itemId, key, section, label, state, number, unit, normalMin, normalMax }`.
 - **APPLICANT:** recibe solo `date`, `hotel` y `orders` (contados sobre sus propias órdenes); el resto viene en `null`.
 
 ## Reportes (ADMIN)

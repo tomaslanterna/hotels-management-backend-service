@@ -180,7 +180,7 @@ const runSelect = `
 SELECT r.id, t.type, r.template_id, t.name, r.template_version, r.operator_id, COALESCE(u.name, ''),
        r.shift, r.performed_at, r.local_date, r.notes, r.created_at,
        (SELECT count(*) FROM control_values v WHERE v.hotel_id = r.hotel_id AND v.run_id = r.id AND v.out_of_range),
-       (SELECT count(*) FROM control_values v WHERE v.hotel_id = r.hotel_id AND v.run_id = r.id AND v.state IN ('OFF', 'OUT_OF_SERVICE'))
+       (SELECT count(*) FROM control_values v WHERE v.hotel_id = r.hotel_id AND v.run_id = r.id AND v.state IN ('OFF', 'OUT_OF_SERVICE', 'FAIL'))
 FROM control_runs r
 JOIN control_templates t ON t.id = r.template_id
 LEFT JOIN users u ON u.id = r.operator_id`

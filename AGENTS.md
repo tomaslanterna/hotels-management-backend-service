@@ -12,7 +12,7 @@ SIGEMA Backend es el servicio REST de mantenimiento hotelero **multi-hotel**. Ca
 
 - autenticación (bcrypt + JWT), usuarios y hoteles;
 - órdenes de servicio con número por hotel, historial y fotos;
-- check list diario, rutina de agua caliente (SAC + piscina) y estándares;
+- check list diario, rutina de agua caliente (SAC), rutina piscina y estándares;
 - equipos;
 - consumos de gas y agua;
 - libro de novedades;
@@ -76,7 +76,8 @@ render.yaml              # Deploy en Render
 - **La API no migra sola.** Al arrancar verifica que el esquema esté al menos en `postgres.RequiredSchemaVersion`. Si una migración nueva es de expansión y la API la necesita, **subí ese número**.
 - **Expansión y contracción.**
   - Tanda A (00001–00012) se aplica **antes** del deploy y es aditiva: columnas nullable, tablas nuevas, backfill.
-  - Tanda B (00013 en adelante, contracción) se aplica **después** del deploy: NOT NULL, UNIQUE, CHECK.
+  - Tanda B (00013, contracción) se aplica **después** del deploy: NOT NULL, UNIQUE, CHECK.
+  - 00014 (rutina piscina) es de expansión: amplía CHECK y agrega datos. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 14.
   - Nunca se borran columnas en la misma migración que las reemplaza.
 - **Primero en una rama de Neon.** Toda migración se prueba en una rama creada desde producción, con `go run ./cmd/migrate up-to N` y los tests de integración. Recién después, y con OK explícito, se aplica en producción.
 - **Convenciones.**
