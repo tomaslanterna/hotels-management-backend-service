@@ -27,8 +27,9 @@ func main() {
 	}
 	defer db.Close()
 
-	if err := postgres.InitSchemaAndSeed(db); err != nil {
-		log.Printf("⚠️ Error inicializando esquema en PostgreSQL: %v", err)
+	// El esquema se migra con `go run ./cmd/migrate up`; la API no arranca si falta alguna migración.
+	if err := postgres.CheckSchema(context.Background(), db); err != nil {
+		log.Fatalf("❌ %v", err)
 	}
 
 	userRepo := postgres.NewUserRepository(db)
