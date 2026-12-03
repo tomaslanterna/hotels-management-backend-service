@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"hotels-management-backend-service/internal/core/domain"
@@ -9,27 +8,23 @@ import (
 )
 
 type NotificationHandler struct {
-	notificationService ports.NotificationService
+	notifications ports.NotificationService
 }
 
-func NewNotificationHandler(notificationService ports.NotificationService) *NotificationHandler {
-	return &NotificationHandler{
-		notificationService: notificationService,
-	}
+func NewNotificationHandler(n ports.NotificationService) *NotificationHandler {
+	return &NotificationHandler{notifications: n}
 }
 
 func (h *NotificationHandler) Subscribe(w http.ResponseWriter, r *http.Request) {
 	var req domain.SubscribeNotificationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
-
-	resp, err := h.notificationService.Subscribe(r.Context(), req)
+	resp, err := h.notifications.Subscribe(r.Context(), principal(r), req)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		writeError(w, r, err)
 		return
 	}
-
 	respondWithJSON(w, http.StatusOK, resp)
 }

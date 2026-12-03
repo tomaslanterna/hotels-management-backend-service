@@ -7,13 +7,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	fbadapter "hotels-management-backend-service/internal/adapters/firebase"
 	"hotels-management-backend-service/internal/adapters/handlers"
 	"hotels-management-backend-service/internal/adapters/repository/postgres"
 	"hotels-management-backend-service/internal/adapters/security"
+	"hotels-management-backend-service/internal/core/ports"
 	"hotels-management-backend-service/internal/core/services"
 )
 
@@ -57,15 +60,48 @@ func run() error {
 	orderRepo := postgres.NewOrderRepository(db)
 	reportRepo := postgres.NewReportRepository(db)
 	notificationRepo := postgres.NewNotificationRepository(db)
+	attachmentRepo := postgres.NewAttachmentRepository(db)
 	hasher := security.NewBcryptHasher(0)
+
+	// Firebase: avisos push (FCM) y fotos (Storage). Sin credenciales, los avisos
+	// quedan en el log y las fotos nuevas en modo compatibilidad.
+	var pushSender ports.PushSender
+	var fileStorage ports.FileStorage
+	fbApp, err := fbadapter.NewApp(context.Background(), fbadapter.Config{
+		CredentialsJSON: os.Getenv("FIREBASE_CREDENTIALS_JSON"),
+		CredentialsFile: firebaseCredentialsFile(),
+		StorageBucket:   os.Getenv("FIREBASE_STORAGE_BUCKET"),
+	})
+	if err != nil {
+		return err
+	}
+	if fbApp == nil {
+		slog.Warn("Firebase sin credenciales: push en modo simulación y fotos sin Storage")
+	} else {
+		if sender, err := fbadapter.NewPushSender(context.Background(), fbApp); err != nil {
+			slog.Error("FCM no disponible", "err", err)
+		} else {
+			pushSender = sender
+		}
+		if bucket := os.Getenv("FIREBASE_STORAGE_BUCKET"); bucket == "" {
+			slog.Warn("FIREBASE_STORAGE_BUCKET vacío: las fotos nuevas se guardan en modo compatibilidad")
+		} else if st, err := fbadapter.NewStorage(context.Background(), fbApp, bucket); err != nil {
+			return err
+		} else {
+			fileStorage = st
+		}
+	}
 
 	// 4. Servicios (casos de uso)
 	authService := services.NewAuthService(userRepo, hotelRepo, hasher, tokens)
 	userService := services.NewUserService(userRepo, hasher)
 	hotelService := services.NewHotelService(hotelRepo)
 	catalogService := services.NewCatalogService(catalogRepo)
-	notificationService := services.NewNotificationService(notificationRepo)
-	orderService := services.NewOrderService(orderRepo, notificationService)
+	notificationService := services.NewNotificationService(notificationRepo, userRepo, pushSender)
+	orderService := services.NewOrderService(services.OrderDeps{
+		Orders: orderRepo, Catalogs: catalogRepo, Users: userRepo, Attachments: attachmentRepo,
+		Storage: fileStorage, Notifier: notificationService,
+	})
 	reportService := services.NewReportService(reportRepo, orderRepo)
 
 	// 5. HTTP
@@ -127,4 +163,16 @@ func envDuration(name string, def time.Duration) time.Duration {
 		return d
 	}
 	return def
+}
+
+// firebaseCredentialsFile: FIREBASE_CREDENTIALS_FILE o, en desarrollo, el JSON de
+// la cuenta de servicio en la carpeta actual (está en .gitignore).
+func firebaseCredentialsFile() string {
+	if f := os.Getenv("FIREBASE_CREDENTIALS_FILE"); f != "" {
+		return f
+	}
+	if matches, _ := filepath.Glob("*firebase-adminsdk*.json"); len(matches) > 0 {
+		return matches[0]
+	}
+	return ""
 }

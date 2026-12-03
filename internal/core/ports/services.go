@@ -40,22 +40,25 @@ type CatalogService interface {
 }
 
 type OrderService interface {
-	GetOrders(ctx context.Context, params domain.OrderFilterParams) ([]domain.Order, error)
-	GetOrderByID(ctx context.Context, id string) (*domain.Order, error)
-	CreateOrder(ctx context.Context, req domain.CreateOrderRequest) (*domain.CreateOrderResponse, error)
-	UpdateOrderStatus(ctx context.Context, id string, req domain.UpdateOrderStatusRequest) (*domain.GenericResponse, error)
-	UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error)
+	List(ctx context.Context, p domain.Principal, f domain.OrderFilter, q domain.PageQuery) (domain.Page[domain.Order], error)
+	Get(ctx context.Context, p domain.Principal, id string) (*domain.Order, error)
+	Create(ctx context.Context, p domain.Principal, req domain.CreateOrderRequest) (*domain.Order, error)
+	UpdateStatus(ctx context.Context, p domain.Principal, id string, req domain.UpdateOrderStatusRequest) (*domain.Order, error)
+	Update(ctx context.Context, p domain.Principal, id string, req domain.UpdateOrderRequest) (*domain.Order, error)
+	Events(ctx context.Context, p domain.Principal, id string) ([]domain.OrderEvent, error)
+	AddPhoto(ctx context.Context, p domain.Principal, id string, data []byte) (*domain.Attachment, error)
 }
 
 type ReportService interface {
-	GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error)
-	GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error)
-	GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error)
-	ExportReport(ctx context.Context, req domain.ExportReportRequest) ([]domain.Order, error)
+	GetSummary(ctx context.Context, p domain.Principal, timeframe string) (*domain.ReportSummary, error)
+	GetRecurring(ctx context.Context, p domain.Principal, timeframe string) ([]domain.RecurringIncident, error)
+	GetSectors(ctx context.Context, p domain.Principal, timeframe string) ([]domain.SectorDistribution, error)
+	ExportReport(ctx context.Context, p domain.Principal, req domain.ExportReportRequest) ([]domain.Order, error)
 }
 
 type NotificationService interface {
-	Subscribe(ctx context.Context, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error)
-	NotifyNewOrder(ctx context.Context, order domain.Order) error
-	NotifyOrderResolved(ctx context.Context, order domain.Order) error
+	Subscribe(ctx context.Context, p domain.Principal, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error)
+	NotifyOrderCreated(ctx context.Context, hotelID string, o domain.Order) error
+	NotifyOrderAssigned(ctx context.Context, hotelID string, o domain.Order) error
+	NotifyOrderResolved(ctx context.Context, hotelID string, o domain.Order) error
 }

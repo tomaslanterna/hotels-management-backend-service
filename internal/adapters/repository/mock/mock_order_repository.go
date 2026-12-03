@@ -2,179 +2,289 @@ package mock
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
 )
 
-type orderRepository struct {
-	mu        sync.RWMutex
-	orders    []domain.Order
-	nextIDVal int
+// Órdenes de prueba.
+const (
+	OrderA1 = "ord-a1" // hotel A, #2588, PENDING, de usr-app-a
+	OrderA2 = "ord-a2" // hotel A, #2589, IN_PROGRESS, asignada a usr-tech-a
+	OrderB1 = "ord-b1" // hotel B, #100, PENDING, de usr-app-b
+)
+
+type orderRow struct {
+	domain.Order
+	hotelID string
 }
 
-func NewOrderRepository() ports.OrderRepository {
-	opName := "Carlos Técnico"
-
-	initialOrders := []domain.Order{
-		{
-			ID:            "2588",
-			CreatedAt:     "2026-07-28T10:30:00Z",
-			ApplicantName: "Juan Pérez (Gobernanta)",
-			Priority:      "ALTA",
-			Location:      "Habitación - 101",
-			Status:        "PENDING",
-			Description:   "Bordes de la puerta rozan al cerrar.",
-			Observations:  "Requiere revisión urgente.",
-			FailureType:   "Cerraduras y Accesos",
-			PhotoBase64:   nil,
-			OperatorName:  nil,
-		},
-		{
-			ID:            "2589",
-			CreatedAt:     "2026-07-28T14:15:00Z",
-			ApplicantName: "María García (Maid)",
-			Priority:      "MEDIA",
-			Location:      "Piscina",
-			Status:        "IN_PROGRESS",
-			Description:   "Pérdida de agua cerca de la ducha de la piscina.",
-			Observations:  "S/O.-",
-			FailureType:   "Baño y Fontanería",
-			PhotoBase64:   nil,
-			OperatorName:  &opName,
-		},
-	}
-
-	return &orderRepository{
-		orders:    initialOrders,
-		nextIDVal: 2590,
-	}
+type eventRow struct {
+	hotelID string
+	domain.OrderEvent
 }
 
-func (r *orderRepository) GetAll(ctx context.Context, params domain.OrderFilterParams) ([]domain.Order, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+func init() {
+	seeders = append(seeders, func(s *Store) {
+		base := time.Date(2026, 7, 28, 10, 30, 0, 0, time.UTC)
+		add := func(id, hotel string, number int, status domain.OrderStatus, applicant, applicantName string, assigned *string, sector string, created time.Time) {
+			sec := s.catalogFind(domain.CatalogSector, hotel, func(c *catalogRow) bool { return c.Name == sector })
+			o := domain.Order{ID: id, Number: number, CreatedAt: created, Status: status, Priority: domain.PriorityHigh,
+				SectorID: &sec.ID, Sector: sec.Name, Location: sec.Name, Description: "Descripción " + id,
+				ApplicantID: ptr(applicant), ApplicantName: applicantName, Photos: []domain.Attachment{}}
+			if assigned != nil {
+				o.AssignedToID = assigned
+				o.OperatorName = ptr(s.users[*assigned].Name)
+			}
+			s.orders[id] = &orderRow{Order: o, hotelID: hotel}
+			if number > s.counters[hotel] {
+				s.counters[hotel] = number
+			}
+		}
+		add(OrderA1, HotelA, 2588, domain.StatusPending, UserAppA, "Ana López (Gobernanta)", nil, "Habitación", base)
+		add(OrderA2, HotelA, 2589, domain.StatusInProgress, UserAppA, "Ana López", ptr(UserTechA), "Piscina", base.Add(4*time.Hour))
+		add(OrderB1, HotelB, 100, domain.StatusPending, UserAppB, "Pedro Ruiz", nil, "Cocina", base.Add(time.Hour))
+	})
+}
 
-	var result []domain.Order
-	for _, order := range r.orders {
-		if params.Status != "" && !strings.EqualFold(order.Status, params.Status) {
+type orderRepository struct{ s *Store }
+
+func NewOrderRepository(s *Store) ports.OrderRepository { return &orderRepository{s: s} }
+
+var errOrderNotFound = domain.NotFound("orden no encontrada")
+
+func (r *orderRepository) List(_ context.Context, hotelID string, f domain.OrderFilter, q domain.PageQuery) (domain.Page[domain.Order], error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	cur, err := domain.DecodeCursor(q.Cursor)
+	if err != nil {
+		return domain.Page[domain.Order]{}, err
+	}
+	var items []domain.Order
+	for _, o := range r.s.orders {
+		if o.hotelID != hotelID || !matchOrder(o.Order, f) {
 			continue
 		}
-		if params.Priority != "" && !strings.EqualFold(order.Priority, params.Priority) {
+		if cur != nil {
+			t, err := cur.Time()
+			if err != nil {
+				return domain.Page[domain.Order]{}, err
+			}
+			if o.CreatedAt.After(t) || (o.CreatedAt.Equal(t) && o.ID >= cur.ID) {
+				continue
+			}
+		}
+		items = append(items, o.Order)
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].CreatedAt.Equal(items[j].CreatedAt) {
+			return items[i].CreatedAt.After(items[j].CreatedAt)
+		}
+		return items[i].ID > items[j].ID
+	})
+	limit := q.LimitOr(100, 5000)
+	page := domain.Page[domain.Order]{Items: []domain.Order{}}
+	if len(items) > limit {
+		items = items[:limit]
+		page.NextCursor = domain.TimeCursor(items[limit-1].CreatedAt, items[limit-1].ID)
+	}
+	page.Items = append(page.Items, items...)
+	return page, nil
+}
+
+func matchOrder(o domain.Order, f domain.OrderFilter) bool {
+	eq := func(filter, v string) bool {
+		return filter == "" || strings.EqualFold(filter, "ALL") || strings.EqualFold(filter, v)
+	}
+	if !eq(f.Status, string(o.Status)) || !eq(f.FailureType, o.FailureType) {
+		return false
+	}
+	if f.Priority != "" && !strings.EqualFold(f.Priority, "ALL") {
+		if pr, _ := domain.ParsePriority(f.Priority); pr != o.Priority {
+			return false
+		}
+	}
+	if f.Location != "" && !strings.EqualFold(f.Location, "ALL") &&
+		!strings.EqualFold(o.Sector, f.Location) && !strings.Contains(strings.ToLower(o.Location), strings.ToLower(f.Location)) {
+		return false
+	}
+	if f.SectorID != "" && (o.SectorID == nil || *o.SectorID != f.SectorID) {
+		return false
+	}
+	if f.FailureTypeID != "" && (o.FailureTypeID == nil || *o.FailureTypeID != f.FailureTypeID) {
+		return false
+	}
+	if f.AssignedTo != "" && (o.AssignedToID == nil || *o.AssignedToID != f.AssignedTo) {
+		return false
+	}
+	if f.ApplicantID != "" && (o.ApplicantID == nil || *o.ApplicantID != f.ApplicantID) {
+		return false
+	}
+	if f.From != nil && o.CreatedAt.Before(*f.From) {
+		return false
+	}
+	if f.To != nil && !o.CreatedAt.Before(*f.To) {
+		return false
+	}
+	return true
+}
+
+func (r *orderRepository) Get(_ context.Context, hotelID, id string) (*domain.Order, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	if o, ok := r.s.orders[id]; ok && o.hotelID == hotelID {
+		cp := o.Order
+		return &cp, nil
+	}
+	return nil, errOrderNotFound
+}
+
+func (r *orderRepository) Create(_ context.Context, n domain.NewOrder) (*domain.Order, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	r.s.counters[n.HotelID]++
+	o := domain.Order{
+		ID: n.ID, Number: r.s.counters[n.HotelID], CreatedAt: n.CreatedAt, UpdatedAt: &n.CreatedAt, Status: n.Status, Priority: n.Priority,
+		SectorID: n.SectorID, PlaceDetail: n.PlaceDetail, Location: n.Location, FailureTypeID: n.FailureTypeID, FailureType: n.FailureType,
+		Description: n.Description, Observations: n.Observations, ApplicantID: n.ApplicantID, ApplicantName: n.ApplicantName,
+		AssignedToID: n.AssignedToID, OperatorName: n.OperatorName, PhotoBase64: n.PhotoBase64,
+	}
+	if n.Status == domain.StatusResolved {
+		o.ResolvedAt = &n.CreatedAt
+	}
+	o.Sector = r.s.sectorName(n.HotelID, n.SectorID, n.Location)
+	r.s.orders[o.ID] = &orderRow{Order: o, hotelID: n.HotelID}
+	to := n.Status
+	r.s.addEvents(n.HotelID, o.ID, []domain.NewOrderEvent{{Kind: domain.EventCreated, ToStatus: &to, AssignedToID: n.AssignedToID,
+		ActorID: n.ActorID, ActorName: n.ActorName, CreatedAt: n.CreatedAt}})
+	return &o, nil
+}
+
+func (s *Store) sectorName(hotelID string, sectorID *string, location string) string {
+	if sectorID != nil {
+		if c := s.catalogFind(domain.CatalogSector, hotelID, func(c *catalogRow) bool { return c.ID == *sectorID }); c != nil {
+			return c.Name
+		}
+	}
+	name, _ := domain.ParseLocation(location)
+	return name
+}
+
+func (s *Store) addEvents(hotelID, orderID string, events []domain.NewOrderEvent) {
+	for _, e := range events {
+		s.seq++
+		ev := domain.OrderEvent{ID: "ev-" + itoa(s.seq), OrderID: orderID, Kind: e.Kind, FromStatus: e.FromStatus, ToStatus: e.ToStatus,
+			AssignedToID: e.AssignedToID, ActorName: e.ActorName, Comment: e.Comment, CreatedAt: e.CreatedAt}
+		if e.ActorID != "" {
+			ev.ActorID = ptr(e.ActorID)
+		}
+		if e.AssignedToID != nil {
+			if u, ok := s.users[*e.AssignedToID]; ok {
+				ev.AssignedToName = ptr(u.Name)
+			}
+		}
+		s.events = append(s.events, eventRow{hotelID: hotelID, OrderEvent: ev})
+	}
+}
+
+func (r *orderRepository) Update(_ context.Context, hotelID, id string, change func(domain.Order) (*domain.OrderPatch, []domain.NewOrderEvent, error)) (*domain.Order, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	row, ok := r.s.orders[id]
+	if !ok || row.hotelID != hotelID {
+		return nil, errOrderNotFound
+	}
+	patch, events, err := change(row.Order)
+	if err != nil {
+		return nil, err
+	}
+	if patch == nil {
+		cp := row.Order
+		return &cp, nil
+	}
+	o := &row.Order
+	o.UpdatedAt = &patch.UpdatedAt
+	if patch.Status != nil {
+		o.Status = *patch.Status
+	}
+	if patch.Priority != nil {
+		o.Priority = *patch.Priority
+	}
+	if patch.Location != nil {
+		o.Location, o.SectorID, o.PlaceDetail = *patch.Location, patch.SectorID, patch.PlaceDetail
+		o.Sector = r.s.sectorName(hotelID, patch.SectorID, *patch.Location)
+	}
+	if patch.FailureType != nil {
+		o.FailureType, o.FailureTypeID = *patch.FailureType, patch.FailureTypeID
+	}
+	if patch.Description != nil {
+		o.Description = *patch.Description
+	}
+	if patch.Observations != nil {
+		o.Observations = *patch.Observations
+	}
+	if patch.ApplicantName != nil {
+		o.ApplicantName = *patch.ApplicantName
+	}
+	if patch.ClearAssignment {
+		o.AssignedToID, o.OperatorName = nil, nil
+	} else if patch.AssignedToID != nil {
+		o.AssignedToID, o.OperatorName = patch.AssignedToID, patch.OperatorName
+	}
+	if patch.ClearResolvedAt {
+		o.ResolvedAt = nil
+	} else if patch.ResolvedAt != nil {
+		o.ResolvedAt = patch.ResolvedAt
+	}
+	if patch.PhotoBase64 != nil {
+		o.PhotoBase64 = patch.PhotoBase64
+	}
+	r.s.addEvents(hotelID, id, events)
+	cp := *o
+	return &cp, nil
+}
+
+func (r *orderRepository) ListEvents(_ context.Context, hotelID, orderID string) ([]domain.OrderEvent, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	out := []domain.OrderEvent{}
+	for i := len(r.s.events) - 1; i >= 0; i-- {
+		if e := r.s.events[i]; e.hotelID == hotelID && e.OrderID == orderID {
+			out = append(out, e.OrderEvent)
+		}
+	}
+	return out, nil
+}
+
+func (r *orderRepository) Counts(_ context.Context, hotelID, userID, applicantID string, dayStart, dayEnd time.Time) (domain.OrderCounts, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	var c domain.OrderCounts
+	for _, o := range r.s.orders {
+		if o.hotelID != hotelID || (applicantID != "" && (o.ApplicantID == nil || *o.ApplicantID != applicantID)) {
 			continue
 		}
-		if params.Location != "" && !strings.Contains(strings.ToLower(order.Location), strings.ToLower(params.Location)) {
-			continue
+		switch o.Status {
+		case domain.StatusPending:
+			c.Pending++
+		case domain.StatusInProgress:
+			c.InProgress++
+		case domain.StatusResolved:
+			if o.ResolvedAt != nil && !o.ResolvedAt.Before(dayStart) && o.ResolvedAt.Before(dayEnd) {
+				c.ResolvedToday++
+			}
 		}
-		if params.FailureType != "" && !strings.EqualFold(order.FailureType, params.FailureType) {
-			continue
-		}
-		result = append(result, order)
-	}
-
-	if result == nil {
-		result = []domain.Order{}
-	}
-
-	return result, nil
-}
-
-func (r *orderRepository) GetByID(ctx context.Context, id string) (*domain.Order, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	for _, order := range r.orders {
-		if order.ID == id {
-			return &order, nil
+		if o.Status.Open() {
+			if o.AssignedToID != nil && *o.AssignedToID == userID {
+				c.AssignedToMe++
+			}
+			if o.Priority == domain.PriorityHigh {
+				c.HighPriority++
+			}
 		}
 	}
-	return nil, errors.New("orden no encontrada")
-}
-
-func (r *orderRepository) Create(ctx context.Context, req domain.CreateOrderRequest) (*domain.Order, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	newID := fmt.Sprintf("%d", r.nextIDVal)
-	r.nextIDVal++
-
-	status := req.Status
-	if status == "" {
-		status = "PENDING"
-	}
-
-	newOrder := domain.Order{
-		ID:            newID,
-		CreatedAt:     time.Now().UTC().Format(time.RFC3339),
-		ApplicantName: req.ApplicantName,
-		Priority:      req.Priority,
-		Location:      req.Location,
-		Status:        status,
-		Description:   req.Description,
-		Observations:  req.Observations,
-		FailureType:   req.FailureType,
-		PhotoBase64:   req.PhotoBase64,
-		OperatorName:  req.OperatorName,
-	}
-
-	r.orders = append(r.orders, newOrder)
-	return &newOrder, nil
-}
-
-func (r *orderRepository) UpdateStatus(ctx context.Context, id string, status string, operatorName string) (*domain.Order, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	for i := range r.orders {
-		if r.orders[i].ID == id {
-			r.orders[i].Status = status
-			if operatorName != "" {
-				op := operatorName
-				r.orders[i].OperatorName = &op
-			}
-			return &r.orders[i], nil
-		}
-	}
-	return nil, errors.New("orden no encontrada")
-}
-
-func (r *orderRepository) UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	for i := range r.orders {
-		if r.orders[i].ID == id {
-			if req.ApplicantName != "" {
-				r.orders[i].ApplicantName = req.ApplicantName
-			}
-			if req.Priority != "" {
-				r.orders[i].Priority = req.Priority
-			}
-			if req.Location != "" {
-				r.orders[i].Location = req.Location
-			}
-			if req.FailureType != "" {
-				r.orders[i].FailureType = req.FailureType
-			}
-			if req.Description != "" {
-				r.orders[i].Description = req.Description
-			}
-			if req.Observations != "" {
-				r.orders[i].Observations = req.Observations
-			}
-			if req.Status != "" {
-				r.orders[i].Status = req.Status
-			}
-			if req.OperatorName != nil {
-				r.orders[i].OperatorName = req.OperatorName
-			}
-			return &r.orders[i], nil
-		}
-	}
-	return nil, errors.New("orden no encontrada")
+	return c, nil
 }

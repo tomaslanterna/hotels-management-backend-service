@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -44,7 +47,10 @@ type testApp struct {
 	store  *mock.Store
 	tokens *security.JWTService
 	clock  *testClock
+	tokMu  sync.Mutex
 	tok    map[string]string
+	push   *mock.PushSender
+	files  *mock.FileStorage
 }
 
 type testClock struct {
@@ -78,23 +84,32 @@ func newTestApp(t *testing.T) *testApp {
 	hotelRepo := mock.NewHotelRepository(store)
 	authService := services.NewAuthService(userRepo, hotelRepo, hasher, tokens)
 	userService := services.NewUserService(userRepo, hasher)
-	notificationService := services.NewNotificationService(mock.NewNotificationRepository())
-	orderRepo := mock.NewOrderRepository()
+	push := &mock.PushSender{}
+	files := mock.NewFileStorage()
+	catalogRepo := mock.NewCatalogRepository(store)
+	notificationService := services.NewNotificationService(mock.NewNotificationRepository(store), userRepo, push)
+	orderRepo := mock.NewOrderRepository(store)
+	orderService := services.NewOrderService(services.OrderDeps{
+		Orders: orderRepo, Catalogs: catalogRepo, Users: userRepo, Attachments: mock.NewAttachmentRepository(store),
+		Storage: files, Notifier: notificationService, Clock: clock.Now, SyncNotifications: true,
+	})
 
 	router := handlers.NewRouter(handlers.RouterConfig{
 		AuthService:         authService,
 		AuthHandler:         handlers.NewAuthHandler(authService, userService),
 		HotelHandler:        handlers.NewHotelHandler(services.NewHotelService(hotelRepo)),
-		CatalogHandler:      handlers.NewCatalogHandler(services.NewCatalogService(mock.NewCatalogRepository(store))),
-		OrderHandler:        handlers.NewOrderHandler(services.NewOrderService(orderRepo, notificationService)),
-		ReportHandler:       handlers.NewReportHandler(services.NewReportService(mock.NewReportRepository(), orderRepo)),
+		CatalogHandler:      handlers.NewCatalogHandler(services.NewCatalogService(catalogRepo)),
+		OrderHandler:        handlers.NewOrderHandler(orderService),
+		ReportHandler:       handlers.NewReportHandler(services.NewReportService(mock.NewReportRepository(store), orderRepo)),
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
 	})
-	return &testApp{t: t, router: router, store: store, tokens: tokens, clock: clock, tok: map[string]string{}}
+	return &testApp{t: t, router: router, store: store, tokens: tokens, clock: clock, tok: map[string]string{}, push: push, files: files}
 }
 
 // token devuelve un token válido del usuario (firmado como lo haría el login).
 func (a *testApp) token(userID string) string {
+	a.tokMu.Lock()
+	defer a.tokMu.Unlock()
 	if tk, ok := a.tok[userID]; ok {
 		return tk
 	}
@@ -160,4 +175,9 @@ func errorCode(t *testing.T, rr *httptest.ResponseRecorder) string {
 	var e handlers.ErrorResponse
 	_ = json.Unmarshal(rr.Body.Bytes(), &e)
 	return e.Code
+}
+
+func TestMain(m *testing.M) {
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	os.Exit(m.Run())
 }

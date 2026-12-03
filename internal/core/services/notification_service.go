@@ -2,192 +2,113 @@ package services
 
 import (
 	"context"
-	"errors"
-	"log"
-	"os"
-	"path/filepath"
-
-	firebase "firebase.google.com/go/v4"
-	"firebase.google.com/go/v4/messaging"
-	"google.golang.org/api/option"
+	"log/slog"
+	"strings"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
 )
 
 type notificationService struct {
-	notificationRepo ports.NotificationRepository
-	fcmClient        *messaging.Client
+	repo   ports.NotificationRepository
+	users  ports.UserRepository
+	sender ports.PushSender
 }
 
-func NewNotificationService(notificationRepo ports.NotificationRepository) ports.NotificationService {
-	s := &notificationService{
-		notificationRepo: notificationRepo,
-	}
-
-	// Inicialización de Firebase Admin SDK
-	ctx := context.Background()
-	var opts []option.ClientOption
-
-	credFile := os.Getenv("FIREBASE_CREDENTIALS_FILE")
-	if credFile == "" {
-		candidates := []string{
-			"sigema-app-firebase-adminsdk-fbsvc-26868e797a.json",
-			"firebase-service-account.json",
-		}
-		for _, c := range candidates {
-			if _, err := os.Stat(c); err == nil {
-				credFile = c
-				break
-			}
-		}
-		if credFile == "" {
-			matches, _ := filepath.Glob("*firebase*.json")
-			if len(matches) > 0 {
-				credFile = matches[0]
-			}
-		}
-	}
-
-	credJSON := os.Getenv("FIREBASE_CREDENTIALS_JSON")
-
-	if credJSON != "" {
-		opts = append(opts, option.WithCredentialsJSON([]byte(credJSON)))
-		log.Println("🔥 [FIREBASE] Cargando credenciales desde variable FIREBASE_CREDENTIALS_JSON")
-	} else if credFile != "" {
-		opts = append(opts, option.WithCredentialsFile(credFile))
-		log.Printf("🔥 [FIREBASE] Cargando credenciales desde archivo: %s", credFile)
-	}
-
-	if len(opts) > 0 {
-		app, err := firebase.NewApp(ctx, nil, opts...)
-		if err != nil {
-			log.Printf("⚠️ [FIREBASE] Error inicializando Firebase App: %v", err)
-		} else {
-			client, err := app.Messaging(ctx)
-			if err != nil {
-				log.Printf("⚠️ [FIREBASE] Error obteniendo cliente FCM: %v", err)
-			} else {
-				s.fcmClient = client
-				log.Println("🔥 [FIREBASE] Cliente FCM inicializado y listo para enviar notificaciones Push!")
-			}
-		}
-	} else {
-		log.Println("ℹ️ [FIREBASE] Sin credenciales configuradas (FIREBASE_CREDENTIALS_FILE o firebase-service-account.json). Las notificaciones se despacharán en modo simulación (log).")
-	}
-
-	return s
+// NewNotificationService: sender puede ser nil (modo simulación: solo log).
+func NewNotificationService(repo ports.NotificationRepository, users ports.UserRepository, sender ports.PushSender) ports.NotificationService {
+	return &notificationService{repo: repo, users: users, sender: sender}
 }
 
-func (s *notificationService) Subscribe(ctx context.Context, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error) {
-	if req.Token == "" && req.Endpoint == "" {
-		return nil, errors.New("el token o endpoint de suscripción es requerido")
+func (s *notificationService) Subscribe(ctx context.Context, p domain.Principal, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error) {
+	if err := p.RequireHotel(); err != nil {
+		return nil, err
 	}
-
-	err := s.notificationRepo.SaveSubscription(ctx, req)
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		token = strings.TrimSpace(req.Endpoint)
+	}
+	if token == "" || len(token) > 4096 {
+		return nil, domain.FieldError("token", "el token o endpoint de suscripción es obligatorio")
+	}
+	creds, err := s.users.GetByID(ctx, p.UserID)
 	if err != nil {
 		return nil, err
 	}
-
-	return &domain.GenericResponse{
-		Status:  "success",
-		Message: "Suscripción a notificaciones registrada exitosamente",
-	}, nil
+	device := strings.TrimSpace(req.DeviceType)
+	if device == "" {
+		device = "web"
+	}
+	if err := s.repo.SaveSubscription(ctx, domain.PushSubscription{
+		HotelID: p.HotelID, Token: token, UserID: p.UserID, UserName: creds.Name, UserRole: p.Role, DeviceType: device,
+	}); err != nil {
+		return nil, err
+	}
+	return &domain.GenericResponse{Status: "success", Message: "Suscripción a notificaciones registrada exitosamente"}, nil
 }
 
-func (s *notificationService) NotifyNewOrder(ctx context.Context, order domain.Order) error {
+// NotifyOrderCreated avisa al técnico asignado o, si no hay, a los técnicos del hotel.
+func (s *notificationService) NotifyOrderCreated(ctx context.Context, hotelID string, o domain.Order) error {
 	var tokens []string
-
-	// 1. Si la orden tiene un operador asignado, buscar sus tokens
-	if order.OperatorName != nil && *order.OperatorName != "" {
-		tks, err := s.notificationRepo.GetTokensByUserName(ctx, *order.OperatorName)
-		if err == nil && len(tks) > 0 {
-			tokens = append(tokens, tks...)
-		}
+	var err error
+	if o.AssignedToID != nil {
+		tokens, err = s.repo.TokensForUsers(ctx, hotelID, []string{*o.AssignedToID})
 	}
-
-	// 2. Si no tiene operador asignado o no tiene tokens registrados, notificar al grupo de técnicos
-	if len(tokens) == 0 {
-		tks, err := s.notificationRepo.GetTokensByRoleOrGroup(ctx, "TECHNICIAN")
-		if err == nil {
-			tokens = append(tokens, tks...)
-		}
+	if err == nil && len(tokens) == 0 {
+		tokens, err = s.repo.TokensForRoles(ctx, hotelID, []domain.Role{domain.RoleTechnician})
 	}
-
-	if len(tokens) == 0 {
-		log.Printf("ℹ️ [NOTIFICACIONES] No hay tokens registrados para la orden %s (Operador: %v)", order.ID, order.OperatorName)
-		return nil
-	}
-
-	title := "🛠️ Nueva Incidencia: " + order.Location
-	body := "Prioridad: " + order.Priority + " - " + order.Description
-	data := map[string]string{
-		"orderId":  order.ID,
-		"type":     "NEW_ORDER",
-		"location": order.Location,
-		"priority": order.Priority,
-	}
-
-	return s.dispatchPush(ctx, title, body, data, tokens)
-}
-
-func (s *notificationService) NotifyOrderResolved(ctx context.Context, order domain.Order) error {
-	if order.ApplicantName == "" {
-		return nil
-	}
-
-	tokens, err := s.notificationRepo.GetTokensByUserName(ctx, order.ApplicantName)
-	if err != nil || len(tokens) == 0 {
-		log.Printf("ℹ️ [NOTIFICACIONES] No hay tokens registrados para el solicitante '%s' de la orden %s", order.ApplicantName, order.ID)
-		return nil
-	}
-
-	operator := "El equipo de mantenimiento"
-	if order.OperatorName != nil && *order.OperatorName != "" {
-		operator = *order.OperatorName
-	}
-
-	title := "✅ Incidencia Resuelta: " + order.Location
-	body := operator + " completó la reparación en " + order.Location + "."
-	data := map[string]string{
-		"orderId": order.ID,
-		"type":    "ORDER_RESOLVED",
-		"status":  "RESOLVED",
-	}
-
-	return s.dispatchPush(ctx, title, body, data, tokens)
-}
-
-func (s *notificationService) dispatchPush(ctx context.Context, title string, body string, data map[string]string, tokens []string) error {
-	log.Printf("🔔 [PUSH DISPATCH] Enviando notificación a %d dispositivo(s): '%s' - '%s'", len(tokens), title, body)
-
-	if s.fcmClient == nil {
-		log.Println("ℹ️ [PUSH DISPATCH] Modo simulación activo. Mensaje registrado.")
-		return nil
-	}
-
-	msg := &messaging.MulticastMessage{
-		Tokens: tokens,
-		Notification: &messaging.Notification{
-			Title: title,
-			Body:  body,
-		},
-		Data: data,
-		Android: &messaging.AndroidConfig{
-			Priority: "high",
-			Notification: &messaging.AndroidNotification{
-				Sound:       "default",
-				ClickAction: "OPEN_ORDER_DETAIL",
-			},
-		},
-	}
-
-	resp, err := s.fcmClient.SendEachForMulticast(ctx, msg)
 	if err != nil {
-		log.Printf("❌ [FIREBASE FCM] Error enviando mensaje multicast: %v", err)
 		return err
 	}
+	return s.dispatch(ctx, hotelID, "🛠️ Nueva orden #"+itoa(o.Number)+": "+o.Location,
+		"Prioridad "+string(o.Priority)+" · "+truncate(o.Description, 120),
+		map[string]string{"orderId": o.ID, "type": "NEW_ORDER", "priority": string(o.Priority)}, tokens)
+}
 
-	log.Printf("✅ [FIREBASE FCM] Enviado con éxito: %d mensajes entregados, %d fallidos", resp.SuccessCount, resp.FailureCount)
-	return nil
+func (s *notificationService) NotifyOrderAssigned(ctx context.Context, hotelID string, o domain.Order) error {
+	if o.AssignedToID == nil {
+		return nil
+	}
+	tokens, err := s.repo.TokensForUsers(ctx, hotelID, []string{*o.AssignedToID})
+	if err != nil {
+		return err
+	}
+	return s.dispatch(ctx, hotelID, "📋 Te asignaron la orden #"+itoa(o.Number),
+		o.Location+" · "+truncate(o.Description, 120),
+		map[string]string{"orderId": o.ID, "type": "ORDER_ASSIGNED"}, tokens)
+}
+
+func (s *notificationService) NotifyOrderResolved(ctx context.Context, hotelID string, o domain.Order) error {
+	if o.ApplicantID == nil {
+		return nil
+	}
+	tokens, err := s.repo.TokensForUsers(ctx, hotelID, []string{*o.ApplicantID})
+	if err != nil {
+		return err
+	}
+	who := "El equipo de mantenimiento"
+	if o.OperatorName != nil && *o.OperatorName != "" {
+		who = *o.OperatorName
+	}
+	return s.dispatch(ctx, hotelID, "✅ Orden #"+itoa(o.Number)+" resuelta", who+" completó la reparación en "+o.Location+".",
+		map[string]string{"orderId": o.ID, "type": "ORDER_RESOLVED", "status": string(domain.StatusResolved)}, tokens)
+}
+
+func (s *notificationService) dispatch(ctx context.Context, hotelID, title, body string, data map[string]string, tokens []string) error {
+	if len(tokens) == 0 {
+		return nil
+	}
+	if s.sender == nil {
+		slog.InfoContext(ctx, "push en modo simulación", "hotel_id", hotelID, "devices", len(tokens), "type", data["type"])
+		return nil
+	}
+	return s.sender.Send(ctx, domain.PushMessage{Title: title, Body: body, Data: data, Tokens: tokens})
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }

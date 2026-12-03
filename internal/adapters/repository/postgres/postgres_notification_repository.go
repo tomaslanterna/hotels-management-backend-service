@@ -3,7 +3,8 @@ package postgres
 import (
 	"context"
 	"database/sql"
-	"fmt"
+
+	"github.com/lib/pq"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -17,85 +18,53 @@ func NewNotificationRepository(db *sql.DB) ports.NotificationRepository {
 	return &notificationRepository{db: db}
 }
 
-func (r *notificationRepository) SaveSubscription(ctx context.Context, req domain.SubscribeNotificationRequest) error {
-	token := req.Token
-	if token == "" {
-		token = req.Endpoint
-	}
-	if token == "" {
-		token = "fcm-token-web-client-sigema"
-	}
-	deviceType := req.DeviceType
-	if deviceType == "" {
-		deviceType = "android"
-	}
-
-	query := `INSERT INTO push_subscriptions (token, user_id, user_name, user_role, user_group, device_type)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (token) DO UPDATE 
-		SET user_id = EXCLUDED.user_id,
-		    user_name = EXCLUDED.user_name,
-		    user_role = EXCLUDED.user_role,
-		    user_group = EXCLUDED.user_group,
-		    device_type = EXCLUDED.device_type,
-		    created_at = CURRENT_TIMESTAMP;`
-	_, err := r.db.ExecContext(ctx, query, token, req.UserID, req.UserName, req.UserRole, req.UserGroup, deviceType)
-	if err != nil {
-		return fmt.Errorf("error guardando suscripción push en PostgreSQL: %w", err)
-	}
-	return nil
+func (r *notificationRepository) SaveSubscription(ctx context.Context, s domain.PushSubscription) error {
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO push_subscriptions (token, hotel_id, user_id, user_name, user_role, user_group, device_type)
+		VALUES ($1, $2, $3, $4, $5, $5, $6)
+		ON CONFLICT (token) DO UPDATE
+		SET hotel_id = EXCLUDED.hotel_id, user_id = EXCLUDED.user_id, user_name = EXCLUDED.user_name,
+		    user_role = EXCLUDED.user_role, user_group = EXCLUDED.user_group,
+		    device_type = EXCLUDED.device_type, created_at = now()`,
+		s.Token, s.HotelID, s.UserID, s.UserName, string(s.UserRole), s.DeviceType)
+	return wrap(err, "guardando suscripción push")
 }
 
-func (r *notificationRepository) GetTokensByUserID(ctx context.Context, userID string) ([]string, error) {
-	query := `SELECT token FROM push_subscriptions WHERE user_id = $1 AND token != '';`
-	rows, err := r.db.QueryContext(ctx, query, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var tokens []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err == nil && t != "" {
-			tokens = append(tokens, t)
-		}
-	}
-	return tokens, nil
+// Los tokens se cruzan con users para que solo reciban avisos usuarios activos
+// del mismo hotel (aunque la suscripción haya quedado de otro hotel o rol).
+func (r *notificationRepository) TokensForUsers(ctx context.Context, hotelID string, userIDs []string) ([]string, error) {
+	return r.tokens(ctx, `
+		SELECT p.token FROM push_subscriptions p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.hotel_id = $1 AND u.hotel_id = $1 AND u.active AND u.id = ANY($2) AND p.token <> ''
+		LIMIT 500`, hotelID, pq.Array(userIDs))
 }
 
-func (r *notificationRepository) GetTokensByUserName(ctx context.Context, userName string) ([]string, error) {
-	query := `SELECT token FROM push_subscriptions WHERE LOWER(user_name) = LOWER($1) AND token != '';`
-	rows, err := r.db.QueryContext(ctx, query, userName)
-	if err != nil {
-		return nil, err
+func (r *notificationRepository) TokensForRoles(ctx context.Context, hotelID string, roles []domain.Role) ([]string, error) {
+	rs := make([]string, len(roles))
+	for i, x := range roles {
+		rs[i] = string(x)
 	}
-	defer rows.Close()
-
-	var tokens []string
-	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err == nil && t != "" {
-			tokens = append(tokens, t)
-		}
-	}
-	return tokens, nil
+	return r.tokens(ctx, `
+		SELECT p.token FROM push_subscriptions p
+		JOIN users u ON u.id = p.user_id
+		WHERE p.hotel_id = $1 AND u.hotel_id = $1 AND u.active AND u.role = ANY($2) AND p.token <> ''
+		LIMIT 500`, hotelID, pq.Array(rs))
 }
 
-func (r *notificationRepository) GetTokensByRoleOrGroup(ctx context.Context, roleOrGroup string) ([]string, error) {
-	query := `SELECT token FROM push_subscriptions WHERE (LOWER(user_role) = LOWER($1) OR LOWER(user_group) = LOWER($1)) AND token != '';`
-	rows, err := r.db.QueryContext(ctx, query, roleOrGroup)
+func (r *notificationRepository) tokens(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, wrap(err, "buscando tokens push")
 	}
 	defer rows.Close()
-
-	var tokens []string
+	var out []string
 	for rows.Next() {
 		var t string
-		if err := rows.Scan(&t); err == nil && t != "" {
-			tokens = append(tokens, t)
+		if err := rows.Scan(&t); err != nil {
+			return nil, wrap(err, "leyendo tokens push")
 		}
+		out = append(out, t)
 	}
-	return tokens, nil
+	return out, wrap(rows.Err(), "leyendo tokens push")
 }

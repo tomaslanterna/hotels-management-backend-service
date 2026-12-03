@@ -43,6 +43,11 @@ type Store struct {
 	hotels   map[string]*domain.Hotel
 	users    map[string]*userRow
 	catalogs map[domain.CatalogKind][]*catalogRow
+	orders   map[string]*orderRow
+	events   []eventRow
+	counters map[string]int
+	attach   []domain.StoredAttachment
+	subs     map[string]domain.PushSubscription
 }
 
 var defaultSectors = []string{
@@ -64,6 +69,9 @@ func NewStore(passwordHash string) *Store {
 		hotels:   map[string]*domain.Hotel{},
 		users:    map[string]*userRow{},
 		catalogs: map[domain.CatalogKind][]*catalogRow{},
+		orders:   map[string]*orderRow{},
+		counters: map[string]int{},
+		subs:     map[string]domain.PushSubscription{},
 	}
 	created := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	city := "Montevideo"
@@ -95,6 +103,9 @@ func NewStore(passwordHash string) *Store {
 	add(UserAdminB, HotelB, "Lucía Martínez", "admin.b", domain.RoleAdmin, true, false)
 	add(UserTechB, HotelB, "Diego Silva", "tecnico.b", domain.RoleTechnician, true, false)
 	add(UserAppB, HotelB, "Pedro Ruiz", "colaborador.b", domain.RoleApplicant, true, false)
+	for _, seed := range seeders {
+		seed(s)
+	}
 	return s
 }
 
@@ -136,6 +147,9 @@ func (s *Store) provision(hotelID string) {
 		fn(s, hotelID)
 	}
 }
+
+// seeders cargan datos de ejemplo de cada módulo (órdenes, controles, ...).
+var seeders []func(s *Store)
 
 // provisioners agregan datos por defecto de otros módulos (equipos, plantillas, medidores).
 var provisioners []func(s *Store, hotelID string)

@@ -5,13 +5,9 @@ type NotificationKeys struct {
 	Auth   string `json:"auth,omitempty"`
 }
 
-type PushNotificationPayload struct {
-	Title  string            `json:"title"`
-	Body   string            `json:"body"`
-	Data   map[string]string `json:"data,omitempty"`
-	Tokens []string          `json:"tokens"`
-}
-
+// SubscribeNotificationRequest registra un dispositivo. El usuario, su rol y su
+// hotel salen del token: userId/userName/userRole/userGroup del body se ignoran
+// (se aceptan para no romper al front).
 type SubscribeNotificationRequest struct {
 	Token      string           `json:"token"`
 	Endpoint   string           `json:"endpoint,omitempty"`
@@ -21,4 +17,22 @@ type SubscribeNotificationRequest struct {
 	UserRole   string           `json:"userRole,omitempty"`
 	UserGroup  string           `json:"userGroup,omitempty"`
 	DeviceType string           `json:"deviceType,omitempty"`
+}
+
+// PushSubscription es lo que se guarda.
+type PushSubscription struct {
+	HotelID    string
+	Token      string
+	UserID     string
+	UserName   string
+	UserRole   Role
+	DeviceType string
+}
+
+// PushMessage es un aviso para uno o más dispositivos.
+type PushMessage struct {
+	Title  string
+	Body   string
+	Data   map[string]string
+	Tokens []string
 }

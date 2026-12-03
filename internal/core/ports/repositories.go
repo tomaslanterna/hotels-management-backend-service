@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"time"
 	"hotels-management-backend-service/internal/core/domain"
 )
 
@@ -43,22 +44,36 @@ type CatalogRepository interface {
 }
 
 type OrderRepository interface {
-	GetAll(ctx context.Context, params domain.OrderFilterParams) ([]domain.Order, error)
-	GetByID(ctx context.Context, id string) (*domain.Order, error)
-	Create(ctx context.Context, req domain.CreateOrderRequest) (*domain.Order, error)
-	UpdateStatus(ctx context.Context, id string, status string, operatorName string) (*domain.Order, error)
-	UpdateOrder(ctx context.Context, id string, req domain.UpdateOrderRequest) (*domain.Order, error)
+	List(ctx context.Context, hotelID string, f domain.OrderFilter, q domain.PageQuery) (domain.Page[domain.Order], error)
+	Get(ctx context.Context, hotelID, id string) (*domain.Order, error)
+	// Create toma el número siguiente del contador del hotel, inserta la orden y
+	// el evento CREATED en una sola transacción.
+	Create(ctx context.Context, o domain.NewOrder) (*domain.Order, error)
+	// Update bloquea la orden, llama a change con el estado actual y guarda el
+	// cambio y sus eventos en una sola transacción. Si change devuelve un patch
+	// nil, no se guarda nada.
+	Update(ctx context.Context, hotelID, id string, change func(current domain.Order) (*domain.OrderPatch, []domain.NewOrderEvent, error)) (*domain.Order, error)
+	ListEvents(ctx context.Context, hotelID, orderID string) ([]domain.OrderEvent, error)
+	// Counts cuenta órdenes para Inicio (applicantID no vacío = solo las de ese usuario).
+	Counts(ctx context.Context, hotelID, userID, applicantID string, dayStart, dayEnd time.Time) (domain.OrderCounts, error)
+}
+
+type AttachmentRepository interface {
+	Create(ctx context.Context, a domain.StoredAttachment) error
+	ListByOwners(ctx context.Context, hotelID string, owner domain.AttachmentOwner, ownerIDs []string) ([]domain.StoredAttachment, error)
+	CountByOwner(ctx context.Context, hotelID string, owner domain.AttachmentOwner, ownerID string) (int, error)
 }
 
 type ReportRepository interface {
-	GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error)
-	GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error)
-	GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error)
+	GetSummary(ctx context.Context, hotelID string, timeframe string) (*domain.ReportSummary, error)
+	GetRecurring(ctx context.Context, hotelID string, timeframe string) ([]domain.RecurringIncident, error)
+	GetSectors(ctx context.Context, hotelID string, timeframe string) ([]domain.SectorDistribution, error)
 }
 
 type NotificationRepository interface {
-	SaveSubscription(ctx context.Context, req domain.SubscribeNotificationRequest) error
-	GetTokensByUserID(ctx context.Context, userID string) ([]string, error)
-	GetTokensByUserName(ctx context.Context, userName string) ([]string, error)
-	GetTokensByRoleOrGroup(ctx context.Context, roleOrGroup string) ([]string, error)
+	SaveSubscription(ctx context.Context, sub domain.PushSubscription) error
+	// TokensForUsers: dispositivos de esos usuarios, solo si son del hotel y están activos.
+	TokensForUsers(ctx context.Context, hotelID string, userIDs []string) ([]string, error)
+	// TokensForRoles: dispositivos de los usuarios activos del hotel con esos roles.
+	TokensForRoles(ctx context.Context, hotelID string, roles []domain.Role) ([]string, error)
 }

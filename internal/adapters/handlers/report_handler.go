@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -22,9 +21,9 @@ func NewReportHandler(reportService ports.ReportService) *ReportHandler {
 
 func (h *ReportHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	timeframe := r.URL.Query().Get("timeframe")
-	summary, err := h.reportService.GetSummary(r.Context(), timeframe)
+	summary, err := h.reportService.GetSummary(r.Context(), principal(r), timeframe)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
 
@@ -33,9 +32,9 @@ func (h *ReportHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 
 func (h *ReportHandler) GetRecurring(w http.ResponseWriter, r *http.Request) {
 	timeframe := r.URL.Query().Get("timeframe")
-	recurring, err := h.reportService.GetRecurring(r.Context(), timeframe)
+	recurring, err := h.reportService.GetRecurring(r.Context(), principal(r), timeframe)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
 
@@ -44,9 +43,9 @@ func (h *ReportHandler) GetRecurring(w http.ResponseWriter, r *http.Request) {
 
 func (h *ReportHandler) GetSectors(w http.ResponseWriter, r *http.Request) {
 	timeframe := r.URL.Query().Get("timeframe")
-	sectors, err := h.reportService.GetSectors(r.Context(), timeframe)
+	sectors, err := h.reportService.GetSectors(r.Context(), principal(r), timeframe)
 	if err != nil {
-		respondWithError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, r, err)
 		return
 	}
 
@@ -55,14 +54,14 @@ func (h *ReportHandler) GetSectors(w http.ResponseWriter, r *http.Request) {
 
 func (h *ReportHandler) ExportReport(w http.ResponseWriter, r *http.Request) {
 	var req domain.ExportReportRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondWithError(w, http.StatusBadRequest, "Formato de JSON inválido")
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
 		return
 	}
 
-	orders, err := h.reportService.ExportReport(r.Context(), req)
+	orders, err := h.reportService.ExportReport(r.Context(), principal(r), req)
 	if err != nil {
-		respondWithError(w, http.StatusBadRequest, err.Error())
+		writeError(w, r, err)
 		return
 	}
 

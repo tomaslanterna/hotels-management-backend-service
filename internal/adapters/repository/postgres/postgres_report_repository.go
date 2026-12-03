@@ -17,23 +17,23 @@ func NewReportRepository(db *sql.DB) ports.ReportRepository {
 	return &reportRepository{db: db}
 }
 
-func (r *reportRepository) GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error) {
+func (r *reportRepository) GetSummary(ctx context.Context, hotelID string, timeframe string) (*domain.ReportSummary, error) {
 	var total int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders;`).Scan(&total)
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE hotel_id = $1;`, hotelID).Scan(&total)
 	if err != nil {
 		return nil, fmt.Errorf("error al consultar total de órdenes: %w", err)
 	}
 
 	var mostAffectedSector string
 	errSector := r.db.QueryRowContext(ctx, `
-		SELECT location FROM orders GROUP BY location ORDER BY COUNT(*) DESC LIMIT 1;
-	`).Scan(&mostAffectedSector)
+		SELECT location FROM orders WHERE hotel_id = $1 GROUP BY location ORDER BY COUNT(*) DESC LIMIT 1;
+	`, hotelID).Scan(&mostAffectedSector)
 	if errSector != nil || mostAffectedSector == "" {
 		mostAffectedSector = "Sin datos de sector"
 	}
 
 	var resolvedCount int
-	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE status = 'RESOLVED';`).Scan(&resolvedCount)
+	_ = r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders WHERE hotel_id = $1 AND status = 'RESOLVED';`, hotelID).Scan(&resolvedCount)
 
 	successRate := "0.0%"
 	if total > 0 && resolvedCount > 0 {
@@ -49,16 +49,16 @@ func (r *reportRepository) GetSummary(ctx context.Context, timeframe string) (*d
 	}, nil
 }
 
-func (r *reportRepository) GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error) {
+func (r *reportRepository) GetRecurring(ctx context.Context, hotelID string, timeframe string) ([]domain.RecurringIncident, error) {
 	query := `
 		SELECT failure_type, location, COUNT(*) as count
 		FROM orders
-		WHERE failure_type != ''
+		WHERE hotel_id = $1 AND failure_type != ''
 		GROUP BY failure_type, location
 		ORDER BY count DESC
 		LIMIT 5;
 	`
-	rows, err := r.db.QueryContext(ctx, query)
+	rows, err := r.db.QueryContext(ctx, query, hotelID)
 	if err != nil {
 		return nil, fmt.Errorf("error al consultar incidencias recurrentes: %w", err)
 	}
@@ -104,7 +104,7 @@ func (r *reportRepository) GetRecurring(ctx context.Context, timeframe string) (
 	return list, nil
 }
 
-func (r *reportRepository) GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error) {
+func (r *reportRepository) GetSectors(ctx context.Context, hotelID string, timeframe string) ([]domain.SectorDistribution, error) {
 	query := `
 		SELECT 
 			CASE 
@@ -115,10 +115,11 @@ func (r *reportRepository) GetSectors(ctx context.Context, timeframe string) ([]
 			END as sector_group,
 			COUNT(*) as count
 		FROM orders
+		WHERE hotel_id = $1
 		GROUP BY sector_group
 		ORDER BY count DESC;
 	`
-	rows, err := r.db.QueryContext(ctx, query)
+	rows, err := r.db.QueryContext(ctx, query, hotelID)
 	if err != nil {
 		return nil, fmt.Errorf("error al consultar sectores: %w", err)
 	}

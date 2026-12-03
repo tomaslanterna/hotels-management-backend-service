@@ -86,6 +86,8 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Post("/orders", cfg.OrderHandler.CreateOrder)
 			r.Put("/orders/{id}", cfg.OrderHandler.UpdateOrder)
 			r.Patch("/orders/{id}/status", cfg.OrderHandler.UpdateOrderStatus)
+			r.Get("/orders/{id}/events", cfg.OrderHandler.GetOrderEvents)
+			r.Post("/orders/{id}/attachments", cfg.OrderHandler.UploadPhoto)
 
 			// Reportes
 			r.Get("/reports/summary", cfg.ReportHandler.GetSummary)

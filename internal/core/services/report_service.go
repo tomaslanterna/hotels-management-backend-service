@@ -7,45 +7,54 @@ import (
 	"hotels-management-backend-service/internal/core/ports"
 )
 
+// reportService: reportes del hotel (solo ADMIN).
 type reportService struct {
-	reportRepo ports.ReportRepository
-	orderRepo  ports.OrderRepository
+	reports ports.ReportRepository
+	orders  ports.OrderRepository
 }
 
-func NewReportService(reportRepo ports.ReportRepository, orderRepo ports.OrderRepository) ports.ReportService {
-	return &reportService{
-		reportRepo: reportRepo,
-		orderRepo:  orderRepo,
-	}
+func NewReportService(reports ports.ReportRepository, orders ports.OrderRepository) ports.ReportService {
+	return &reportService{reports: reports, orders: orders}
 }
 
-func (s *reportService) GetSummary(ctx context.Context, timeframe string) (*domain.ReportSummary, error) {
-	return s.reportRepo.GetSummary(ctx, timeframe)
+func (s *reportService) GetSummary(ctx context.Context, p domain.Principal, timeframe string) (*domain.ReportSummary, error) {
+	if err := p.RequireInHotel(domain.RoleAdmin); err != nil {
+		return nil, err
+	}
+	return s.reports.GetSummary(ctx, p.HotelID, timeframe)
 }
 
-func (s *reportService) GetRecurring(ctx context.Context, timeframe string) ([]domain.RecurringIncident, error) {
-	return s.reportRepo.GetRecurring(ctx, timeframe)
+func (s *reportService) GetRecurring(ctx context.Context, p domain.Principal, timeframe string) ([]domain.RecurringIncident, error) {
+	if err := p.RequireInHotel(domain.RoleAdmin); err != nil {
+		return nil, err
+	}
+	return s.reports.GetRecurring(ctx, p.HotelID, timeframe)
 }
 
-func (s *reportService) GetSectors(ctx context.Context, timeframe string) ([]domain.SectorDistribution, error) {
-	return s.reportRepo.GetSectors(ctx, timeframe)
+func (s *reportService) GetSectors(ctx context.Context, p domain.Principal, timeframe string) ([]domain.SectorDistribution, error) {
+	if err := p.RequireInHotel(domain.RoleAdmin); err != nil {
+		return nil, err
+	}
+	return s.reports.GetSectors(ctx, p.HotelID, timeframe)
 }
 
-func (s *reportService) ExportReport(ctx context.Context, req domain.ExportReportRequest) ([]domain.Order, error) {
-	params := domain.OrderFilterParams{}
-
-	if req.Status != "" && req.Status != "ALL" {
-		params.Status = req.Status
+func (s *reportService) ExportReport(ctx context.Context, p domain.Principal, req domain.ExportReportRequest) ([]domain.Order, error) {
+	if err := p.RequireInHotel(domain.RoleAdmin); err != nil {
+		return nil, err
 	}
-	if req.Priority != "" && req.Priority != "ALL" {
-		params.Priority = req.Priority
+	f := domain.OrderFilter{}
+	if req.Status != "ALL" {
+		f.Status = req.Status
 	}
-	if req.Location != "" && req.Location != "ALL" {
-		params.Location = req.Location
+	if req.Priority != "ALL" {
+		f.Priority = req.Priority
 	}
-	if req.FailureType != "" && req.FailureType != "ALL" {
-		params.FailureType = req.FailureType
+	if req.Location != "ALL" {
+		f.Location = req.Location
 	}
-
-	return s.orderRepo.GetAll(ctx, params)
+	if req.FailureType != "ALL" {
+		f.FailureType = req.FailureType
+	}
+	page, err := s.orders.List(ctx, p.HotelID, f, domain.PageQuery{Limit: 5000})
+	return page.Items, err
 }
