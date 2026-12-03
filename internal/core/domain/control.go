@@ -85,21 +85,27 @@ func (r *EquipmentRequest) Validate(creating bool) error {
 
 // ── Plantillas de control ───────────────────────────────────────────────────
 
-// ControlType es el tipo de rutina: check list diario o rutina de agua caliente (SAC + piscina).
+// ControlType es el tipo de rutina: check list diario, rutina de agua caliente
+// (SAC, incluida el agua caliente de la piscina) o rutina de la piscina (agua,
+// equipos y válvulas).
 type ControlType string
 
 const (
 	ControlDailyChecklist  ControlType = "DAILY_CHECKLIST"
 	ControlHotWaterRoutine ControlType = "HOT_WATER_ROUTINE"
+	ControlPoolRoutine     ControlType = "POOL_ROUTINE"
 )
+
+// ControlTypes son todos los tipos, en el orden en que se muestran.
+var ControlTypes = []ControlType{ControlDailyChecklist, ControlHotWaterRoutine, ControlPoolRoutine}
 
 func ParseControlType(s string) (ControlType, error) {
 	t := ControlType(strings.ToUpper(strings.TrimSpace(s)))
 	switch t {
-	case ControlDailyChecklist, ControlHotWaterRoutine:
+	case ControlDailyChecklist, ControlHotWaterRoutine, ControlPoolRoutine:
 		return t, nil
 	}
-	return "", FieldError("type", "tipo inválido: DAILY_CHECKLIST o HOT_WATER_ROUTINE")
+	return "", FieldError("type", "tipo inválido: DAILY_CHECKLIST, HOT_WATER_ROUTINE o POOL_ROUTINE")
 }
 
 type Shift string
@@ -143,8 +149,10 @@ const (
 type StateOptions string
 
 const (
-	StatesOnOff     StateOptions = "ON_OFF"     // ON / OFF
-	StatesInService StateOptions = "IN_SERVICE" // IN_SERVICE / OUT_OF_SERVICE
+	StatesOnOff     StateOptions = "ON_OFF"      // ON / OFF
+	StatesInService StateOptions = "IN_SERVICE"  // IN_SERVICE / OUT_OF_SERVICE
+	StatesOkFail    StateOptions = "OK_FAIL"     // OK / FAIL (Bien / Falla)
+	StatesOpenClose StateOptions = "OPEN_CLOSED" // OPEN / CLOSED (válvulas)
 )
 
 type ItemState string
@@ -154,6 +162,10 @@ const (
 	StateOff          ItemState = "OFF"
 	StateInService    ItemState = "IN_SERVICE"
 	StateOutOfService ItemState = "OUT_OF_SERVICE"
+	StateOK           ItemState = "OK"
+	StateFail         ItemState = "FAIL"
+	StateOpen         ItemState = "OPEN"
+	StateClosed       ItemState = "CLOSED"
 )
 
 // Allows indica si el estado vale para estas opciones.
@@ -163,12 +175,28 @@ func (o StateOptions) Allows(s ItemState) bool {
 		return s == StateOn || s == StateOff
 	case StatesInService:
 		return s == StateInService || s == StateOutOfService
+	case StatesOkFail:
+		return s == StateOK || s == StateFail
+	case StatesOpenClose:
+		return s == StateOpen || s == StateClosed
 	}
 	return false
 }
 
-// Down: equipo apagado o fuera de servicio (se muestra como alerta en Inicio).
-func (s ItemState) Down() bool { return s == StateOff || s == StateOutOfService }
+// Down: equipo apagado, fuera de servicio o con falla (alerta en Inicio). Una
+// válvula abierta o cerrada no es una alerta. La misma lista está en el conteo
+// de postgres_control_repository.go (runSelect).
+func (s ItemState) Down() bool { return s == StateOff || s == StateOutOfService || s == StateFail }
+
+// Alerts indica si un estado de este tipo de control va como alerta en Inicio.
+// En la rutina de la piscina solo alerta un equipo con falla: la caldera de la
+// piscina pasa meses fuera de servicio sin que sea una avería.
+func (t ControlType) Alerts(s ItemState) bool {
+	if t == ControlPoolRoutine {
+		return s == StateFail
+	}
+	return s.Down()
+}
 
 type ControlTemplate struct {
 	ID             string                `json:"id"`
@@ -337,6 +365,9 @@ type ControlValueInput struct {
 type ControlRunFilter struct {
 	Type     ControlType
 	From, To *Date // local_date, ambos inclusive
+	// WithValues trae los valores de cada control (sin fotos), para listados
+	// que muestran números por fila, como el historial de la piscina.
+	WithValues bool
 }
 
 // NewControlRun es lo que se guarda.

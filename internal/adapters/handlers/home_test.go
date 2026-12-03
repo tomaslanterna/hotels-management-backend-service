@@ -17,7 +17,7 @@ func TestHomeToday(t *testing.T) {
 
 	var h domain.HomeToday
 	expect(t, app.do("GET", "/v1/home/today", mock.UserTechA, nil), http.StatusOK, &h)
-	if h.Date != "2026-06-10" || h.Hotel.ID != mock.HotelA || h.Routines == nil || h.Routines.Expected != 3 || h.Routines.Done != 0 {
+	if h.Date != "2026-06-10" || h.Hotel.ID != mock.HotelA || h.Routines == nil || h.Routines.Expected != 5 || h.Routines.Done != 0 {
 		t.Fatalf("inicio vacío: %+v", h)
 	}
 	if h.Consumption.Done || len(h.Alerts.OutOfRange) != 0 || h.Logbook.Pending != 0 || len(h.Logbook.Latest) != 0 {
@@ -49,11 +49,11 @@ func TestHomeToday(t *testing.T) {
 	expect(t, app.do("POST", "/v1/logbook", mock.UserTechA, domain.CreateLogbookEntryRequest{Text: "Pérdida en la sala de bombas", Pending: true}), http.StatusCreated, nil)
 
 	expect(t, app.do("GET", "/v1/home/today", mock.UserAdminA, nil), http.StatusOK, &h)
-	if h.Routines.Done != 2 || h.Routines.Expected != 3 {
+	if h.Routines.Done != 2 || h.Routines.Expected != 5 {
 		t.Fatalf("rutinas: %+v", h.Routines)
 	}
 	for _, it := range h.Routines.Items {
-		wantDone := !(it.Type == domain.ControlDailyChecklist && it.Shift == domain.ShiftNight)
+		wantDone := it.Type != domain.ControlPoolRoutine && !(it.Type == domain.ControlDailyChecklist && it.Shift == domain.ShiftNight)
 		if it.Done != wantDone || (it.Done && (it.RunID == nil || *it.DoneBy != "Carlos Gómez")) {
 			t.Fatalf("rutina %s %s: %+v", it.Type, it.Shift, it)
 		}

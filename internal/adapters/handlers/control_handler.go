@@ -70,7 +70,12 @@ func (h *ControlHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := r.URL.Query()
-	page, err := h.controls.ListRuns(r.Context(), principal(r), v.Get("type"), v.Get("from"), v.Get("to"), q)
+	withValues, err := queryBool(r, "withValues")
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	page, err := h.controls.ListRuns(r.Context(), principal(r), v.Get("type"), v.Get("from"), v.Get("to"), withValues != nil && *withValues, q)
 	if err != nil {
 		writeError(w, r, err)
 		return

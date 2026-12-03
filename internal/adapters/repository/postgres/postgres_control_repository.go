@@ -180,7 +180,7 @@ const runSelect = `
 SELECT r.id, t.type, r.template_id, t.name, r.template_version, r.operator_id, COALESCE(u.name, ''),
        r.shift, r.performed_at, r.local_date, r.notes, r.created_at,
        (SELECT count(*) FROM control_values v WHERE v.hotel_id = r.hotel_id AND v.run_id = r.id AND v.out_of_range),
-       (SELECT count(*) FROM control_values v WHERE v.hotel_id = r.hotel_id AND v.run_id = r.id AND v.state IN ('OFF', 'OUT_OF_SERVICE'))
+       (SELECT count(*) FROM control_values v WHERE v.hotel_id = r.hotel_id AND v.run_id = r.id AND v.state IN ('OFF', 'OUT_OF_SERVICE', 'FAIL'))
 FROM control_runs r
 JOIN control_templates t ON t.id = r.template_id
 LEFT JOIN users u ON u.id = r.operator_id`
@@ -259,7 +259,7 @@ func (r *controlRepository) GetRun(ctx context.Context, hotelID, id string) (*do
 	if err != nil {
 		return nil, wrap(mapErr(err, errRunNotFound), "buscando control")
 	}
-	return run, r.loadValues(ctx, hotelID, run)
+	return run, r.loadValues(ctx, hotelID, []*domain.ControlRun{run})
 }
 
 func (r *controlRepository) LatestRun(ctx context.Context, hotelID string, t domain.ControlType) (*domain.ControlRun, error) {
@@ -271,30 +271,45 @@ func (r *controlRepository) LatestRun(ctx context.Context, hotelID string, t dom
 	if err != nil {
 		return nil, wrap(err, "buscando último control")
 	}
-	return run, r.loadValues(ctx, hotelID, run)
+	return run, r.loadValues(ctx, hotelID, []*domain.ControlRun{run})
 }
 
-func (r *controlRepository) loadValues(ctx context.Context, hotelID string, run *domain.ControlRun) error {
+// loadValues carga los valores de varios controles en una sola consulta.
+func (r *controlRepository) loadValues(ctx context.Context, hotelID string, runs []*domain.ControlRun) error {
+	if len(runs) == 0 {
+		return nil
+	}
+	byID := make(map[string]*domain.ControlRun, len(runs))
+	ids := make([]string, 0, len(runs))
+	for _, run := range runs {
+		run.Values = []domain.ControlValue{}
+		byID[run.ID] = run
+		ids = append(ids, run.ID)
+	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT v.item_id, i.key, i.section, i.label, i.kind, v.state, v.number, v.text, i.unit,
+		SELECT v.run_id, v.item_id, i.key, i.section, i.label, i.kind, v.state, v.number, v.text, i.unit,
 		       v.normal_min, v.normal_max, v.out_of_range
 		FROM control_values v
 		JOIN control_template_items i ON i.id = v.item_id
-		WHERE v.hotel_id = $2 AND v.run_id = $1
-		ORDER BY i.position, i.id
-		LIMIT 500`, run.ID, hotelID)
+		WHERE v.hotel_id = $2 AND v.run_id = ANY($1::uuid[])
+		ORDER BY v.run_id, i.position, i.id
+		LIMIT $3`, pq.Array(ids), hotelID, 500*len(ids))
 	if err != nil {
 		return wrap(err, "leyendo valores")
 	}
 	defer rows.Close()
-	run.Values = []domain.ControlValue{}
 	for rows.Next() {
 		var v domain.ControlValue
+		var runID string
 		var state, text, unit sql.NullString
 		var num, mn, mx sql.NullFloat64
-		if err := rows.Scan(&v.ItemID, &v.Key, &v.Section, &v.Label, &v.Kind, &state, &num, &text, &unit,
+		if err := rows.Scan(&runID, &v.ItemID, &v.Key, &v.Section, &v.Label, &v.Kind, &state, &num, &text, &unit,
 			&mn, &mx, &v.OutOfRange); err != nil {
 			return wrap(err, "leyendo valores")
+		}
+		run := byID[runID]
+		if run == nil {
+			continue
 		}
 		if state.Valid {
 			st := domain.ItemState(state.String)
@@ -354,6 +369,15 @@ func (r *controlRepository) ListRuns(ctx context.Context, hotelID string, f doma
 		page.Items = page.Items[:limit]
 		last := page.Items[limit-1]
 		page.NextCursor = domain.TimeCursor(last.PerformedAt, last.ID)
+	}
+	if f.WithValues {
+		runs := make([]*domain.ControlRun, len(page.Items))
+		for i := range page.Items {
+			runs[i] = &page.Items[i]
+		}
+		if err := r.loadValues(ctx, hotelID, runs); err != nil {
+			return page, err
+		}
 	}
 	return page, nil
 }

@@ -48,7 +48,7 @@ func TestControlTemplatesAndPermissions(t *testing.T) {
 	}
 	var all []domain.ControlTemplate
 	expect(t, app.do("GET", "/v1/control-templates", mock.UserAdminA, nil), http.StatusOK, &all)
-	if len(all) != 2 {
+	if len(all) != 3 {
 		t.Fatalf("plantillas del hotel: %d", len(all))
 	}
 	expect(t, app.do("GET", "/v1/control-templates?type=OTRO", mock.UserAdminA, nil), http.StatusBadRequest, nil)

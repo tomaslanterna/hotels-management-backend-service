@@ -101,7 +101,8 @@ type ControlRepository interface {
 	CreateRun(ctx context.Context, run domain.NewControlRun) (created bool, err error)
 	// GetRun incluye los valores.
 	GetRun(ctx context.Context, hotelID, id string) (*domain.ControlRun, error)
-	// ListRuns devuelve resúmenes (sin valores), del más nuevo al más viejo.
+	// ListRuns devuelve resúmenes, del más nuevo al más viejo. Con
+	// f.WithValues trae también los valores (nunca las fotos).
 	ListRuns(ctx context.Context, hotelID string, f domain.ControlRunFilter, q domain.PageQuery) (domain.Page[domain.ControlRun], error)
 	// LatestRun devuelve nil si no hay ninguno (con valores).
 	LatestRun(ctx context.Context, hotelID string, t domain.ControlType) (*domain.ControlRun, error)

@@ -22,9 +22,10 @@ func NewMigrator(db *sql.DB, cfg migrations.Config, verbose bool) (*goose.Provid
 
 // RequiredSchemaVersion es la última migración de expansión que necesita esta
 // versión de la API. Las posteriores (contracción, ej. 00013) se aplican
-// DESPUÉS del deploy, con la API nueva ya andando. Al agregar una migración de
+// DESPUÉS del deploy, con la API nueva ya andando (00014, de expansión, va
+// después de 00013 porque 00013 ya estaba aplicada). Al agregar una migración de
 // expansión, subí este número.
-const RequiredSchemaVersion = 12
+const RequiredSchemaVersion = 14
 
 // CheckSchema verifica que la base tenga al menos RequiredSchemaVersion.
 // La API no migra sola: si falta alguna, no arranca (las migraciones se corren
