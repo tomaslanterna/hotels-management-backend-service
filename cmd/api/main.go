@@ -103,8 +103,11 @@ func run() error {
 		Storage: fileStorage, Notifier: notificationService,
 	})
 	reportService := services.NewReportService(reportRepo, orderRepo)
+	controlRepo := postgres.NewControlRepository(db)
+	consumptionRepo := postgres.NewConsumptionRepository(db)
+	logbookRepo := postgres.NewLogbookRepository(db)
 	controlService := services.NewControlService(services.ControlDeps{
-		Controls: postgres.NewControlRepository(db), Equipment: postgres.NewEquipmentRepository(db),
+		Controls: controlRepo, Equipment: postgres.NewEquipmentRepository(db),
 		Catalogs: catalogRepo, Hotels: hotelRepo, Attachments: attachmentRepo, Storage: fileStorage,
 	})
 
@@ -120,10 +123,13 @@ func run() error {
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
 		ControlHandler:      handlers.NewControlHandler(controlService),
 		ConsumptionHandler: handlers.NewConsumptionHandler(services.NewConsumptionService(
-			postgres.NewConsumptionRepository(db), hotelRepo, nil)),
+			consumptionRepo, hotelRepo, nil)),
 		LogbookHandler: handlers.NewLogbookHandler(services.NewLogbookService(services.LogbookDeps{
-			Entries: postgres.NewLogbookRepository(db), Catalogs: catalogRepo, Hotels: hotelRepo,
+			Entries: logbookRepo, Catalogs: catalogRepo, Hotels: hotelRepo,
 			Attachments: attachmentRepo, Storage: fileStorage,
+		})),
+		HomeHandler: handlers.NewHomeHandler(services.NewHomeService(services.HomeDeps{
+			Hotels: hotelRepo, Controls: controlRepo, Consumption: consumptionRepo, Orders: orderRepo, Logbook: logbookRepo,
 		})),
 	})
 

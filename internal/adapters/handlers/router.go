@@ -22,6 +22,7 @@ type RouterConfig struct {
 	ControlHandler      *ControlHandler
 	ConsumptionHandler  *ConsumptionHandler
 	LogbookHandler      *LogbookHandler
+	HomeHandler         *HomeHandler
 }
 
 func NewRouter(cfg RouterConfig) http.Handler {
@@ -58,6 +59,9 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Get("/auth/me", cfg.AuthHandler.GetMe)
 			r.Post("/auth/change-password", cfg.AuthHandler.ChangePassword)
 			r.Put("/profile", cfg.AuthHandler.UpdateProfile)
+
+			// Inicio
+			r.Get("/home/today", cfg.HomeHandler.Today)
 
 			// Hoteles (SUPERADMIN)
 			r.Get("/hotels", cfg.HotelHandler.List)

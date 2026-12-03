@@ -113,6 +113,10 @@ func newTestApp(t *testing.T) *testApp {
 			Entries: mock.NewLogbookRepository(store), Catalogs: catalogRepo, Hotels: hotelRepo,
 			Attachments: mock.NewAttachmentRepository(store), Storage: files, Clock: clock.Now,
 		})),
+		HomeHandler: handlers.NewHomeHandler(services.NewHomeService(services.HomeDeps{
+			Hotels: hotelRepo, Controls: mock.NewControlRepository(store), Consumption: mock.NewConsumptionRepository(store),
+			Orders: orderRepo, Logbook: mock.NewLogbookRepository(store), Clock: clock.Now,
+		})),
 	})
 	return &testApp{t: t, router: router, store: store, tokens: tokens, clock: clock, tok: map[string]string{}, push: push, files: files}
 }

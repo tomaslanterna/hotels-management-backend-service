@@ -102,3 +102,7 @@ type LogbookQuery struct {
 	Sector, SectorID, From, To string
 	Pending                    *bool
 }
+
+type HomeService interface {
+	Today(ctx context.Context, p domain.Principal) (*domain.HomeToday, error)
+}
