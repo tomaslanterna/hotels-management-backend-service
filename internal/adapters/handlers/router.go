@@ -20,6 +20,7 @@ type RouterConfig struct {
 	ReportHandler       *ReportHandler
 	NotificationHandler *NotificationHandler
 	ControlHandler      *ControlHandler
+	ConsumptionHandler  *ConsumptionHandler
 }
 
 func NewRouter(cfg RouterConfig) http.Handler {
@@ -102,6 +103,13 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Get("/equipment", cfg.ControlHandler.ListEquipment)
 			r.Post("/equipment", cfg.ControlHandler.CreateEquipment)
 			r.Patch("/equipment/{id}", cfg.ControlHandler.UpdateEquipment)
+
+			// Consumos (gas y agua)
+			r.Get("/meters", cfg.ConsumptionHandler.ListMeters)
+			r.Get("/consumption-readings", cfg.ConsumptionHandler.List)
+			r.Get("/consumption-readings/latest", cfg.ConsumptionHandler.Latest)
+			r.Get("/consumption-readings/{id}", cfg.ConsumptionHandler.Get)
+			r.Post("/consumption-readings", cfg.ConsumptionHandler.Create)
 
 			// Reportes
 			r.Get("/reports/summary", cfg.ReportHandler.GetSummary)

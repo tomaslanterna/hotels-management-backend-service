@@ -78,3 +78,12 @@ type ControlService interface {
 	CreateEquipment(ctx context.Context, p domain.Principal, req domain.EquipmentRequest) (*domain.Equipment, error)
 	UpdateEquipment(ctx context.Context, p domain.Principal, id string, req domain.EquipmentRequest) (*domain.Equipment, error)
 }
+
+type ConsumptionService interface {
+	Meters(ctx context.Context, p domain.Principal, includeInactive bool) ([]domain.Meter, error)
+	List(ctx context.Context, p domain.Principal, from, to string) ([]domain.ConsumptionReading, error)
+	Latest(ctx context.Context, p domain.Principal) (*domain.ConsumptionReading, error)
+	Get(ctx context.Context, p domain.Principal, id string) (*domain.ConsumptionReading, error)
+	// Create devuelve created=false si la lectura ya existía (reintento).
+	Create(ctx context.Context, p domain.Principal, req domain.CreateConsumptionReadingRequest) (*domain.ConsumptionReading, bool, error)
+}

@@ -119,6 +119,8 @@ func run() error {
 		ReportHandler:       handlers.NewReportHandler(reportService),
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
 		ControlHandler:      handlers.NewControlHandler(controlService),
+		ConsumptionHandler: handlers.NewConsumptionHandler(services.NewConsumptionService(
+			postgres.NewConsumptionRepository(db), hotelRepo, nil)),
 	})
 
 	server := &http.Server{

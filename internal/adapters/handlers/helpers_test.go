@@ -107,6 +107,8 @@ func newTestApp(t *testing.T) *testApp {
 			Catalogs: catalogRepo, Hotels: hotelRepo, Attachments: mock.NewAttachmentRepository(store),
 			Storage: files, Clock: clock.Now,
 		})),
+		ConsumptionHandler: handlers.NewConsumptionHandler(services.NewConsumptionService(
+			mock.NewConsumptionRepository(store), hotelRepo, clock.Now)),
 	})
 	return &testApp{t: t, router: router, store: store, tokens: tokens, clock: clock, tok: map[string]string{}, push: push, files: files}
 }

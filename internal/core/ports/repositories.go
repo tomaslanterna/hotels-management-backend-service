@@ -103,3 +103,19 @@ type ControlRepository interface {
 	// LatestRun devuelve nil si no hay ninguno (con valores).
 	LatestRun(ctx context.Context, hotelID string, t domain.ControlType) (*domain.ControlRun, error)
 }
+
+type ConsumptionRepository interface {
+	Meters(ctx context.Context, hotelID string, includeInactive bool) ([]domain.Meter, error)
+	// Get, Latest y List devuelven cada lectura con la siguiente de cada medidor
+	// (MeterReading.Next) para calcular el consumo.
+	Get(ctx context.Context, hotelID, id string) (*domain.ConsumptionReading, error)
+	// Latest devuelve nil si todavía no hay lecturas.
+	Latest(ctx context.Context, hotelID string) (*domain.ConsumptionReading, error)
+	// List devuelve las lecturas entre from y to (inclusive), de la más nueva a la más vieja.
+	List(ctx context.Context, hotelID string, from, to domain.Date) ([]domain.ConsumptionReading, error)
+	// Create guarda la lectura del día. Con el hotel bloqueado, llama a check con
+	// la lectura anterior y la siguiente de cada medidor. Es idempotente por id
+	// (created=false si ya existía en el hotel; Conflict si es de otro hotel o si
+	// ya hay otra lectura para esa fecha).
+	Create(ctx context.Context, r domain.NewConsumptionReading, check func(prev, next map[string]domain.MeterNeighbor) error) (created bool, err error)
+}

@@ -49,6 +49,7 @@ type Store struct {
 	attach   []domain.StoredAttachment
 	subs     map[string]domain.PushSubscription
 	ctl      controlData
+	cons     consumptionData
 }
 
 var defaultSectors = []string{
