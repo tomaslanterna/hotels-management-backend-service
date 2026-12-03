@@ -102,7 +102,7 @@ func run() error {
 		Orders: orderRepo, Catalogs: catalogRepo, Users: userRepo, Attachments: attachmentRepo,
 		Storage: fileStorage, Notifier: notificationService,
 	})
-	reportService := services.NewReportService(reportRepo, orderRepo)
+	reportService := services.NewReportService(reportRepo, orderRepo, hotelRepo, nil)
 	controlRepo := postgres.NewControlRepository(db)
 	consumptionRepo := postgres.NewConsumptionRepository(db)
 	logbookRepo := postgres.NewLogbookRepository(db)

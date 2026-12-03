@@ -2,6 +2,8 @@ package ports
 
 import (
 	"context"
+	"time"
+
 	"hotels-management-backend-service/internal/core/domain"
 )
 
@@ -50,10 +52,11 @@ type OrderService interface {
 }
 
 type ReportService interface {
-	GetSummary(ctx context.Context, p domain.Principal, timeframe string) (*domain.ReportSummary, error)
-	GetRecurring(ctx context.Context, p domain.Principal, timeframe string) ([]domain.RecurringIncident, error)
-	GetSectors(ctx context.Context, p domain.Principal, timeframe string) ([]domain.SectorDistribution, error)
-	ExportReport(ctx context.Context, p domain.Principal, req domain.ExportReportRequest) ([]domain.Order, error)
+	GetSummary(ctx context.Context, p domain.Principal, q domain.ReportQuery) (*domain.ReportSummary, error)
+	GetRecurring(ctx context.Context, p domain.Principal, q domain.ReportQuery) ([]domain.RecurringIncident, error)
+	GetSectors(ctx context.Context, p domain.Principal, q domain.ReportQuery) ([]domain.SectorDistribution, error)
+	// ExportReport devuelve las órdenes filtradas y la zona horaria del hotel (para el CSV).
+	ExportReport(ctx context.Context, p domain.Principal, req domain.ExportReportRequest) ([]domain.Order, *time.Location, error)
 }
 
 type NotificationService interface {

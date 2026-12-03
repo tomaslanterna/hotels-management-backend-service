@@ -100,7 +100,7 @@ func newTestApp(t *testing.T) *testApp {
 		HotelHandler:        handlers.NewHotelHandler(services.NewHotelService(hotelRepo)),
 		CatalogHandler:      handlers.NewCatalogHandler(services.NewCatalogService(catalogRepo)),
 		OrderHandler:        handlers.NewOrderHandler(orderService),
-		ReportHandler:       handlers.NewReportHandler(services.NewReportService(mock.NewReportRepository(store), orderRepo)),
+		ReportHandler:       handlers.NewReportHandler(services.NewReportService(mock.NewReportRepository(store), orderRepo, hotelRepo, clock.Now)),
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
 		ControlHandler: handlers.NewControlHandler(services.NewControlService(services.ControlDeps{
 			Controls: mock.NewControlRepository(store), Equipment: mock.NewEquipmentRepository(store),

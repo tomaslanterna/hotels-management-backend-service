@@ -64,10 +64,13 @@ type AttachmentRepository interface {
 	CountByOwner(ctx context.Context, hotelID string, owner domain.AttachmentOwner, ownerID string) (int, error)
 }
 
+// ReportRepository agrega las órdenes del hotel creadas en el período.
 type ReportRepository interface {
-	GetSummary(ctx context.Context, hotelID string, timeframe string) (*domain.ReportSummary, error)
-	GetRecurring(ctx context.Context, hotelID string, timeframe string) ([]domain.RecurringIncident, error)
-	GetSectors(ctx context.Context, hotelID string, timeframe string) ([]domain.SectorDistribution, error)
+	Stats(ctx context.Context, hotelID string, r domain.TimeRange) (domain.OrderStats, error)
+	// ByFailureType ordena de la más frecuente a la menos.
+	ByFailureType(ctx context.Context, hotelID string, r domain.TimeRange, limit int) ([]domain.FailureTypeStat, error)
+	// BySector ordena del sector con más órdenes al que menos.
+	BySector(ctx context.Context, hotelID string, r domain.TimeRange) ([]domain.SectorStat, error)
 }
 
 type NotificationRepository interface {
