@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 
 	"github.com/pressly/goose/v3"
 
@@ -19,21 +20,30 @@ func NewMigrator(db *sql.DB, cfg migrations.Config, verbose bool) (*goose.Provid
 	)
 }
 
-// CheckSchema verifica que la base tenga todas las migraciones aplicadas.
+// RequiredSchemaVersion es la última migración de expansión que necesita esta
+// versión de la API. Las posteriores (contracción, ej. 00013) se aplican
+// DESPUÉS del deploy, con la API nueva ya andando. Al agregar una migración de
+// expansión, subí este número.
+const RequiredSchemaVersion = 12
+
+// CheckSchema verifica que la base tenga al menos RequiredSchemaVersion.
 // La API no migra sola: si falta alguna, no arranca (las migraciones se corren
-// con `go run ./cmd/migrate up`, primero en una rama de Neon).
+// con `go run ./cmd/migrate up-to N`, primero en una rama de Neon).
 func CheckSchema(ctx context.Context, db *sql.DB) error {
 	p, err := NewMigrator(db, migrations.Config{}, false)
 	if err != nil {
 		return err
 	}
-	pending, err := p.HasPending(ctx)
+	current, err := p.GetDBVersion(ctx)
 	if err != nil {
 		return fmt.Errorf("no se pudo leer la versión del esquema: %w", err)
 	}
-	if pending {
-		current, _ := p.GetDBVersion(ctx)
-		return fmt.Errorf("el esquema está en la versión %d y hay migraciones pendientes: corré `go run ./cmd/migrate up`", current)
+	if current < RequiredSchemaVersion {
+		return fmt.Errorf("el esquema está en la versión %d y la API necesita la %d: corré `go run ./cmd/migrate up-to %d`",
+			current, RequiredSchemaVersion, RequiredSchemaVersion)
+	}
+	if pending, err := p.HasPending(ctx); err == nil && pending {
+		slog.Warn("hay migraciones de contracción pendientes (se aplican después del deploy)", "schema_version", current)
 	}
 	return nil
 }
