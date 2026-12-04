@@ -30,6 +30,9 @@ type Order struct {
 	OperatorName  *string      `json:"operatorName"`
 	PhotoBase64   *string      `json:"photoBase64"` // solo órdenes anteriores a Storage
 	Photos        []Attachment `json:"photos"`
+	// RoomOutOfService: la habitación queda bloqueada (no se puede vender)
+	// desde que se crea la orden hasta que se resuelve. Se usa en los reportes.
+	RoomOutOfService bool `json:"roomOutOfService"`
 }
 
 // BuildLocation arma el texto "Sector - detalle" que usa el front.
@@ -78,6 +81,8 @@ type CreateOrderRequest struct {
 	OperatorName  *string `json:"operatorName"`
 	AssignedToID  *string `json:"assignedToId"`
 	Status        string  `json:"status,omitempty"`
+	// RoomOutOfService solo lo puede marcar mantenimiento.
+	RoomOutOfService bool `json:"roomOutOfService"`
 }
 
 type CreateOrderResponse struct {
@@ -111,6 +116,8 @@ type UpdateOrderRequest struct {
 	OperatorName  *string `json:"operatorName,omitempty"`
 	AssignedToID  *string `json:"assignedToId,omitempty"`
 	PhotoBase64   *string `json:"photoBase64,omitempty"`
+	// RoomOutOfService: nil = no cambia. Solo mantenimiento.
+	RoomOutOfService *bool `json:"roomOutOfService,omitempty"`
 }
 
 // NewOrder es lo que se guarda al crear una orden (el número lo asigna el repositorio).
@@ -134,6 +141,8 @@ type NewOrder struct {
 	PhotoBase64   *string
 	ActorID       string
 	ActorName     string
+	// RoomOutOfService: la habitación queda bloqueada hasta que se resuelva.
+	RoomOutOfService bool
 }
 
 // OrderPatch: nil = no cambia. ClearAssignment saca el técnico.
@@ -155,7 +164,9 @@ type OrderPatch struct {
 	ResolvedAt      *time.Time
 	ClearResolvedAt bool
 	PhotoBase64     *string // solo si Storage no está configurado (compatibilidad)
-	UpdatedAt       time.Time
+	// RoomOutOfService: nil = no cambia.
+	RoomOutOfService *bool
+	UpdatedAt        time.Time
 }
 
 type OrderEventKind string

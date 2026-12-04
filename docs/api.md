@@ -125,8 +125,11 @@ Body: `{ "name": "…", "avatarUrl": "https://…" }`. Devuelve el usuario.
   "sectorId": "…", "sector": "Habitación", "placeDetail": "204", "location": "Habitación - 204",
   "failureTypeId": "…", "failureType": "Baño y Fontanería", "description": "…", "observations": "",
   "applicantId": "usr-colaborador", "applicantName": "Ana López", "assignedToId": null, "operatorName": null,
-  "photoBase64": null, "photos": [ { "id", "contentType", "sizeBytes", "url", "createdAt" } ] }
+  "photoBase64": null, "photos": [ { "id", "contentType", "sizeBytes", "url", "createdAt" } ],
+  "roomOutOfService": false }
 ```
+
+`roomOutOfService`: la habitación queda bloqueada (no se puede vender) desde que se crea la orden hasta que se resuelve. Solo el staff lo puede marcar, al crear (`POST`) o al editar (`PUT`, cambiarlo genera un evento `EDITED`); un APPLICANT que lo manda recibe 403. Se usa en el indicador de horas-habitación fuera de servicio.
 
 Estados: `PENDING`, `IN_PROGRESS`, `RESOLVED`, `REJECTED`. Prioridades: `ALTA`, `MEDIA`, `BAJA` (también se aceptan `HIGH`, `MEDIUM` y `LOW`).
 
@@ -328,7 +331,41 @@ Período: `?from=AAAA-MM-DD&to=AAAA-MM-DD` (días locales, inclusive) o `?timefr
 | GET | `/reports/summary` | `{ from, to, totalIncidents, totalIncidentsThisMonth (= totalIncidents), resolvedCount, openCount, avgResolutionTimeMinutes, mostAffectedSector, resolutionSuccessRate: "66.7%" }`. El tiempo promedio es real (`resolvedAt − createdAt` de las resueltas) y vale 0 si no hay resueltas. |
 | GET | `/reports/recurring` | Hasta 10: `[ { id, failureTypeId, rank, title, category, count, percentage, commonLocation, avgResolutionMinutes, highlightColor: RED\|YELLOW\|BLUE } ]`, agrupadas por tipo de falla. |
 | GET | `/reports/sectors` | `[ { sectorId, sector, count, percentage } ]` |
+| GET | `/reports/kpis` | Indicadores con comparación y serie (ver abajo). Necesita un período con inicio (`timeframe=week\|month\|quarter\|year` o `from`/`to`) de hasta 366 días; `timeframe=all` responde 400. |
 | POST | `/reports/export` | Body `{ dateRange? \| from?, to?, status?, priority?, location?, failureType?, format?: "csv" }` (`"ALL"` no filtra). Devuelve hasta 5000 órdenes en JSON, o CSV si `format = "csv"`. El CSV trae número, fechas en hora local y celdas protegidas contra fórmulas. |
+
+### `GET /reports/kpis`
+
+```json
+{ "from": "2026-06-01", "to": "2026-06-07", "prevFrom": "2026-05-25", "prevTo": "2026-05-31",
+  "granularity": "day", "rooms": 92, "truncated": false,
+  "current":  { KPIValues }, "previous": { KPIValues },
+  "series": [ { "from": "2026-06-01", "to": "2026-06-01", …KPIValues } ],
+  "byPriority": [ { "priority": "ALTA", "targetMinutes": 240, "created", "resolved", "onTime", "onTimeRate",
+                    "responseMedianMinutes", "mttrMedianMinutes" } ],
+  "recurring": [ { "sector": "Habitación", "place": "204", "failureType": "Baño y Fontanería", "count": 3, "open": 1, "lastAt": "…" } ] }
+```
+
+`KPIValues` (los valores con `null` no se pueden calcular, por ejemplo sin órdenes resueltas):
+
+| Campo | Cómo se calcula |
+| --- | --- |
+| `created` | Órdenes creadas en el período. |
+| `resolved` | Órdenes resueltas en el período (por fecha de resolución). |
+| `backlog`, `backlogAvgAgeHours` | Abiertas al final del período (o ahora, si el período no terminó) y su antigüedad promedio. |
+| `responseMedianMinutes` | Mediana de creación → primer paso a «En proceso» (o «Resuelta»), de las creadas en el período. |
+| `mttrMedianMinutes`, `mttrP90Minutes` | Mediana y percentil 90 de creación → resolución, de las resueltas en el período. |
+| `onTimeRate` | % de resueltas dentro del objetivo de su prioridad: ALTA 4 h, MEDIA 24 h, BAJA 72 h. |
+| `repeatRate` | % de las creadas que repiten un problema (mismo tipo de falla en el mismo lugar) con otra orden de los 30 días anteriores. |
+| `repeatsPerProblem` | Órdenes promedio por problema recurrente. |
+| `firstTimeFixRate` | «Sin reincidencia»: % de resueltas sin una orden nueva del mismo problema en los 30 días siguientes (o hasta hoy). |
+| `oooRoomHours`, `oooPercent` | Horas-habitación bloqueadas por órdenes con `roomOutOfService` (las superpuestas de la misma habitación cuentan una vez) y su % sobre habitaciones del hotel × horas del período. |
+| `routineCompliance` | % de rutinas hechas sobre las esperadas (turnos de cada plantilla + la lectura de consumos de cada día), en los días que ya empezaron. |
+
+- **Período anterior**: los mismos días inmediatamente antes, para mostrar la variación.
+- **Serie**: por día hasta 14 días, por semana (contadas desde el final) hasta 92 días, y por mes después.
+- **Recurrentes**: hasta 10 problemas con 2 o más órdenes en el período, de los cuales al menos una se repitió dentro de los 30 días; de más a menos órdenes.
+- Las órdenes rechazadas o canceladas no cuentan. Se leen como máximo 20 000 órdenes (`truncated: true` si hay más).
 
 ## Asignación de órdenes
 

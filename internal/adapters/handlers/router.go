@@ -140,6 +140,7 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Get("/reports/summary", cfg.ReportHandler.GetSummary)
 			r.Get("/reports/recurring", cfg.ReportHandler.GetRecurring)
 			r.Get("/reports/sectors", cfg.ReportHandler.GetSectors)
+			r.Get("/reports/kpis", cfg.ReportHandler.GetKPIs)
 			r.Post("/reports/export", cfg.ReportHandler.ExportReport)
 
 			// Notificaciones push

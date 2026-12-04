@@ -150,7 +150,7 @@ func (r *orderRepository) Create(_ context.Context, n domain.NewOrder) (*domain.
 		ID: n.ID, Number: r.s.counters[n.HotelID], CreatedAt: n.CreatedAt, UpdatedAt: &n.CreatedAt, Status: n.Status, Priority: n.Priority,
 		SectorID: n.SectorID, PlaceDetail: n.PlaceDetail, Location: n.Location, FailureTypeID: n.FailureTypeID, FailureType: n.FailureType,
 		Description: n.Description, Observations: n.Observations, ApplicantID: n.ApplicantID, ApplicantName: n.ApplicantName,
-		AssignedToID: n.AssignedToID, OperatorName: n.OperatorName, PhotoBase64: n.PhotoBase64,
+		AssignedToID: n.AssignedToID, OperatorName: n.OperatorName, PhotoBase64: n.PhotoBase64, RoomOutOfService: n.RoomOutOfService,
 	}
 	if n.Status == domain.StatusResolved {
 		o.ResolvedAt = &n.CreatedAt
@@ -238,6 +238,9 @@ func (r *orderRepository) Update(_ context.Context, hotelID, id string, change f
 		o.ResolvedAt = nil
 	} else if patch.ResolvedAt != nil {
 		o.ResolvedAt = patch.ResolvedAt
+	}
+	if patch.RoomOutOfService != nil {
+		o.RoomOutOfService = *patch.RoomOutOfService
 	}
 	if patch.PhotoBase64 != nil {
 		o.PhotoBase64 = patch.PhotoBase64

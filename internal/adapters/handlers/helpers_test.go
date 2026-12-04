@@ -95,12 +95,15 @@ func newTestApp(t *testing.T) *testApp {
 	})
 
 	router := handlers.NewRouter(handlers.RouterConfig{
-		AuthService:         authService,
-		AuthHandler:         handlers.NewAuthHandler(authService, userService),
-		HotelHandler:        handlers.NewHotelHandler(services.NewHotelService(hotelRepo)),
-		CatalogHandler:      handlers.NewCatalogHandler(services.NewCatalogService(catalogRepo)),
-		OrderHandler:        handlers.NewOrderHandler(orderService),
-		ReportHandler:       handlers.NewReportHandler(services.NewReportService(mock.NewReportRepository(store), orderRepo, hotelRepo, clock.Now)),
+		AuthService:    authService,
+		AuthHandler:    handlers.NewAuthHandler(authService, userService),
+		HotelHandler:   handlers.NewHotelHandler(services.NewHotelService(hotelRepo)),
+		CatalogHandler: handlers.NewCatalogHandler(services.NewCatalogService(catalogRepo)),
+		OrderHandler:   handlers.NewOrderHandler(orderService),
+		ReportHandler: handlers.NewReportHandler(services.NewReportService(services.ReportDeps{
+			Reports: mock.NewReportRepository(store), Orders: orderRepo, Hotels: hotelRepo,
+			Controls: mock.NewControlRepository(store), Consumption: mock.NewConsumptionRepository(store), Clock: clock.Now,
+		})),
 		NotificationHandler: handlers.NewNotificationHandler(notificationService),
 		ControlHandler: handlers.NewControlHandler(services.NewControlService(services.ControlDeps{
 			Controls: mock.NewControlRepository(store), Equipment: mock.NewEquipmentRepository(store),
