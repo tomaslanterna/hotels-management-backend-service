@@ -24,7 +24,7 @@ const orderSelect = `
 SELECT o.id, COALESCE(o.number, 0), COALESCE(o.created_at_ts, now()), o.updated_at, o.resolved_at,
        o.status, o.priority, o.sector_id, COALESCE(s.name, split_part(o.location, ' - ', 1)), o.place_detail, o.location,
        o.failure_type_id, COALESCE(ft.name, o.failure_type), o.description, o.observations,
-       o.applicant_id, o.applicant_name, o.assigned_to, o.operator_name, o.photo_base64
+       o.applicant_id, o.applicant_name, o.assigned_to, o.operator_name, o.photo_base64, o.room_out_of_service
 FROM orders o
 LEFT JOIN sectors s ON s.id = o.sector_id
 LEFT JOIN failure_types ft ON ft.id = o.failure_type_id`
@@ -35,7 +35,7 @@ func scanOrder(sc scanner) (*domain.Order, error) {
 	var sectorID, place, ftID, applicantID, assigned, operator, photo sql.NullString
 	if err := sc.Scan(&o.ID, &o.Number, &o.CreatedAt, &updated, &resolved, &o.Status, &o.Priority,
 		&sectorID, &o.Sector, &place, &o.Location, &ftID, &o.FailureType, &o.Description, &o.Observations,
-		&applicantID, &o.ApplicantName, &assigned, &operator, &photo); err != nil {
+		&applicantID, &o.ApplicantName, &assigned, &operator, &photo, &o.RoomOutOfService); err != nil {
 		return nil, err
 	}
 	if updated.Valid {
@@ -161,11 +161,11 @@ func (r *orderRepository) Create(ctx context.Context, n domain.NewOrder) (*domai
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO orders (id, hotel_id, number, created_at, created_at_ts, updated_at, resolved_at, status, priority,
 			                    sector_id, place_detail, location, failure_type_id, failure_type, description, observations,
-			                    applicant_id, applicant_name, assigned_to, operator_name, photo_base64)
-			VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+			                    applicant_id, applicant_name, assigned_to, operator_name, photo_base64, room_out_of_service)
+			VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 			n.ID, n.HotelID, number, n.CreatedAt.UTC().Format(time.RFC3339), n.CreatedAt, resolvedAt, string(n.Status), string(n.Priority),
 			nullStr(n.SectorID), nullStr(n.PlaceDetail), n.Location, nullStr(n.FailureTypeID), n.FailureType, n.Description, n.Observations,
-			nullStr(n.ApplicantID), n.ApplicantName, nullStr(n.AssignedToID), nullStr(n.OperatorName), nullStr(n.PhotoBase64)); err != nil {
+			nullStr(n.ApplicantID), n.ApplicantName, nullStr(n.AssignedToID), nullStr(n.OperatorName), nullStr(n.PhotoBase64), n.RoomOutOfService); err != nil {
 			return mapErr(err, errOrderNotFound)
 		}
 		to := n.Status
@@ -259,6 +259,9 @@ func (r *orderRepository) Update(ctx context.Context, hotelID, id string, change
 		}
 		if patch.PhotoBase64 != nil {
 			b.add("photo_base64", *patch.PhotoBase64)
+		}
+		if patch.RoomOutOfService != nil {
+			b.add("room_out_of_service", *patch.RoomOutOfService)
 		}
 		where := "hotel_id = " + b.arg(hotelID) + " AND id = " + b.arg(id)
 		if _, err := tx.ExecContext(ctx, `UPDATE orders SET `+strings.Join(b.sets, ", ")+` WHERE `+where, b.args...); err != nil {

@@ -180,12 +180,16 @@ func (s *orderService) Create(ctx context.Context, p domain.Principal, req domai
 			applicantName = actor.Name
 		}
 	}
+	if req.RoomOutOfService && !staff {
+		return nil, domain.Forbidden("solo mantenimiento puede marcar la habitación fuera de servicio")
+	}
 	userID := p.UserID
 	n := domain.NewOrder{
 		ID: uuid.NewString(), HotelID: p.HotelID, CreatedAt: s.d.Clock().UTC(), Status: status, Priority: prio,
 		SectorID: place.sectorID, PlaceDetail: place.detail, Location: place.location,
 		FailureTypeID: ftID, FailureType: ftName, Description: desc, Observations: strings.TrimSpace(req.Observations),
 		ApplicantID: &userID, ApplicantName: applicantName, ActorID: p.UserID, ActorName: actor.Name,
+		RoomOutOfService: req.RoomOutOfService,
 	}
 	if assignee != nil && !assignee.clear {
 		n.AssignedToID, n.OperatorName = &assignee.id, &assignee.name
@@ -320,6 +324,9 @@ func (s *orderService) Update(ctx context.Context, p domain.Principal, id string
 		}
 		ftID, ftName = id, &name
 	}
+	if req.RoomOutOfService != nil && !staff {
+		return nil, domain.Forbidden("solo mantenimiento puede marcar la habitación fuera de servicio")
+	}
 	var assignee *assignment
 	if req.AssignedToID != nil || req.OperatorName != nil {
 		if !staff {
@@ -386,6 +393,15 @@ func (s *orderService) Update(ctx context.Context, p domain.Principal, id string
 			b64 := strings.TrimSpace(*req.PhotoBase64)
 			patch.PhotoBase64 = &b64
 			edited = append(edited, "foto")
+		}
+		if req.RoomOutOfService != nil && *req.RoomOutOfService != cur.RoomOutOfService {
+			v := *req.RoomOutOfService
+			patch.RoomOutOfService = &v
+			if v {
+				edited = append(edited, "habitación fuera de servicio")
+			} else {
+				edited = append(edited, "habitación habilitada")
+			}
 		}
 		if len(edited) > 0 {
 			c := "Cambió " + strings.Join(edited, ", ")

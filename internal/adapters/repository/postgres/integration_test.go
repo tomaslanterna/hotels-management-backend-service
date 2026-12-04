@@ -392,6 +392,47 @@ func TestIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+
+	t.Run("indicadores: habitación fuera de servicio y respuesta", func(t *testing.T) {
+		orders := postgres.NewOrderRepository(db)
+		created := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+		o, err := orders.Create(ctx, domain.NewOrder{
+			ID: uuid.NewString(), HotelID: seedHotelA, CreatedAt: created, Status: domain.StatusPending,
+			Priority: domain.PriorityHigh, Location: "Habitación - IT", PlaceDetail: ptr("IT"), Description: "indicadores", ApplicantName: "IT",
+			ActorID: "usr-tecnico", ActorName: "IT", RoomOutOfService: true,
+		})
+		if err != nil || !o.RoomOutOfService {
+			t.Fatalf("crear: %+v %v", o, err)
+		}
+		started := created.Add(30 * time.Minute)
+		if _, err := orders.Update(ctx, seedHotelA, o.ID, func(cur domain.Order) (*domain.OrderPatch, []domain.NewOrderEvent, error) {
+			from, to, off := cur.Status, domain.StatusInProgress, false
+			return &domain.OrderPatch{Status: &to, RoomOutOfService: &off, UpdatedAt: started},
+				[]domain.NewOrderEvent{{Kind: domain.EventStatusChanged, FromStatus: &from, ToStatus: &to, ActorID: "usr-tecnico", ActorName: "IT", CreatedAt: started}}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		facts, err := postgres.NewReportRepository(db).OrderFacts(ctx, seedHotelA, created.Add(-time.Hour), time.Now().Add(time.Hour), domain.KPIMaxFacts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var f *domain.OrderFact
+		for i := range facts {
+			if facts[i].ID == o.ID {
+				f = &facts[i]
+			}
+		}
+		if f == nil || f.RoomOutOfService || f.RespondedAt == nil || !f.RespondedAt.Equal(started) || f.Sector != "Habitación" || f.Place != "IT" {
+			t.Fatalf("orden en los indicadores: %+v", f)
+		}
+		if b, _ := postgres.NewReportRepository(db).OrderFacts(ctx, seedHotelB, created.Add(-time.Hour), time.Now().Add(time.Hour), 100); len(b) > 0 {
+			for _, x := range b {
+				if x.ID == o.ID {
+					t.Fatal("la orden aparece en otro hotel")
+				}
+			}
+		}
+	})
 }
 
 func ptr[T any](v T) *T { return &v }

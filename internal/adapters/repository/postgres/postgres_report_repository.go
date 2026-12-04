@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -111,4 +112,49 @@ func (r *reportRepository) BySector(ctx context.Context, hotelID string, rng dom
 		out = append(out, st)
 	}
 	return out, wrap(rows.Err(), "leyendo sectores")
+}
+
+// OrderFacts: órdenes para los indicadores. Excluye las rechazadas. El
+// "respondida" es el primer cambio de estado a En proceso o Resuelta.
+func (r *reportRepository) OrderFacts(ctx context.Context, hotelID string, from, to time.Time, limit int) ([]domain.OrderFact, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT o.id, o.created_at_ts, o.status, o.priority,
+		       COALESCE(o.sector_id::text, split_part(o.location, ' - ', 1)),
+		       COALESCE(s.name, split_part(o.location, ' - ', 1)),
+		       COALESCE(o.place_detail, ''),
+		       COALESCE(o.failure_type_id::text, o.failure_type, ''),
+		       COALESCE(ft.name, o.failure_type, ''),
+		       (SELECT min(e.created_at) FROM order_events e
+		         WHERE e.order_id = o.id AND e.hotel_id = o.hotel_id
+		           AND e.kind = 'STATUS_CHANGED' AND e.to_status IN ('IN_PROGRESS', 'RESOLVED')),
+		       o.resolved_at, o.room_out_of_service
+		FROM orders o
+		LEFT JOIN sectors s ON s.id = o.sector_id
+		LEFT JOIN failure_types ft ON ft.id = o.failure_type_id
+		WHERE o.hotel_id = $1 AND o.status <> 'REJECTED' AND o.created_at_ts IS NOT NULL
+		  AND o.created_at_ts < $3
+		  AND (o.created_at_ts >= $2 OR o.resolved_at IS NULL OR o.resolved_at >= $2)
+		ORDER BY o.created_at_ts DESC
+		LIMIT $4`, hotelID, from, to, limit)
+	if err != nil {
+		return nil, wrap(err, "leyendo órdenes para indicadores")
+	}
+	defer rows.Close()
+	out := []domain.OrderFact{}
+	for rows.Next() {
+		var f domain.OrderFact
+		var responded, resolved sql.NullTime
+		if err := rows.Scan(&f.ID, &f.CreatedAt, &f.Status, &f.Priority, &f.SectorKey, &f.Sector, &f.Place,
+			&f.FailureTypeKey, &f.FailureType, &responded, &resolved, &f.RoomOutOfService); err != nil {
+			return nil, wrap(err, "leyendo órdenes para indicadores")
+		}
+		if responded.Valid {
+			f.RespondedAt = &responded.Time
+		}
+		if resolved.Valid {
+			f.ResolvedAt = &resolved.Time
+		}
+		out = append(out, f)
+	}
+	return out, wrap(rows.Err(), "leyendo órdenes para indicadores")
 }

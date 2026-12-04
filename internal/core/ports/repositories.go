@@ -71,6 +71,9 @@ type ReportRepository interface {
 	ByFailureType(ctx context.Context, hotelID string, r domain.TimeRange, limit int) ([]domain.FailureTypeStat, error)
 	// BySector ordena del sector con más órdenes al que menos.
 	BySector(ctx context.Context, hotelID string, r domain.TimeRange) ([]domain.SectorStat, error)
+	// OrderFacts: las órdenes del hotel (sin las rechazadas) creadas en
+	// [from, to) más las creadas antes que seguían abiertas en from, hasta limit.
+	OrderFacts(ctx context.Context, hotelID string, from, to time.Time, limit int) ([]domain.OrderFact, error)
 }
 
 type NotificationRepository interface {

@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"sort"
+	"time"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -138,5 +139,53 @@ func (r *reportRepository) BySector(_ context.Context, hotelID string, rng domai
 		}
 		return out[i].Name < out[j].Name
 	})
+	return out, nil
+}
+
+func (r *reportRepository) OrderFacts(_ context.Context, hotelID string, from, to time.Time, limit int) ([]domain.OrderFact, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	responded := map[string]time.Time{}
+	for _, e := range r.s.events {
+		if e.hotelID != hotelID || e.Kind != domain.EventStatusChanged || e.ToStatus == nil ||
+			(*e.ToStatus != domain.StatusInProgress && *e.ToStatus != domain.StatusResolved) {
+			continue
+		}
+		if t, ok := responded[e.OrderID]; !ok || e.CreatedAt.Before(t) {
+			responded[e.OrderID] = e.CreatedAt
+		}
+	}
+	out := []domain.OrderFact{}
+	for _, o := range r.s.orders {
+		if o.hotelID != hotelID || o.Status == domain.StatusRejected || !o.CreatedAt.Before(to) {
+			continue
+		}
+		if o.CreatedAt.Before(from) && o.ResolvedAt != nil && o.ResolvedAt.Before(from) {
+			continue
+		}
+		f := domain.OrderFact{
+			ID: o.ID, CreatedAt: o.CreatedAt, Status: o.Status, Priority: o.Priority, Sector: o.Sector,
+			FailureType: o.FailureType, ResolvedAt: o.ResolvedAt, RoomOutOfService: o.RoomOutOfService,
+		}
+		f.SectorKey = o.Sector
+		if o.SectorID != nil {
+			f.SectorKey = *o.SectorID
+		}
+		f.FailureTypeKey = o.FailureType
+		if o.FailureTypeID != nil {
+			f.FailureTypeKey = *o.FailureTypeID
+		}
+		if o.PlaceDetail != nil {
+			f.Place = *o.PlaceDetail
+		}
+		if t, ok := responded[o.ID]; ok {
+			f.RespondedAt = &t
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if len(out) > limit {
+		out = out[:limit]
+	}
 	return out, nil
 }

@@ -42,6 +42,15 @@ func (h *ReportHandler) GetRecurring(w http.ResponseWriter, r *http.Request) {
 	respondWithJSON(w, http.StatusOK, recurring)
 }
 
+func (h *ReportHandler) GetKPIs(w http.ResponseWriter, r *http.Request) {
+	kpis, err := h.reportService.GetKPIs(r.Context(), principal(r), reportQuery(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, kpis)
+}
+
 func (h *ReportHandler) GetSectors(w http.ResponseWriter, r *http.Request) {
 	sectors, err := h.reportService.GetSectors(r.Context(), principal(r), reportQuery(r))
 	if err != nil {
