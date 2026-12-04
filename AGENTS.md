@@ -43,7 +43,8 @@ internal/
     security/            # bcrypt y JWT HS256
     firebase/            # FCM y Storage (URLs firmadas)
 docs/api.md              # Contratos de la API para el front
-render.yaml              # Deploy en Render
+deploy/aws/              # Deploy en la EC2 (servicio systemd, script de deploy, sitio de Caddy)
+render.yaml              # Deploy en Render (respaldo)
 ```
 
 ### Reglas de dependencia
@@ -106,6 +107,8 @@ render.yaml              # Deploy en Render
 | `MIGRATION_TEMP_PASSWORD` | migrate (solo la primera vez) | Contraseña temporal para los usuarios sin contraseña (mínimo 8 caracteres). **Nunca en el código ni en git.** |
 | `SUPERADMIN_USERNAME`, `SUPERADMIN_NAME`, `SUPERADMIN_PASSWORD` | `migrate create-superadmin` | Primer SUPERADMIN (tiene que cambiar la contraseña al entrar). |
 | `TEST_DATABASE_URL` | tests | Base descartable para los tests de integración de `postgres`. |
+
+En AWS las variables viven en `/etc/sigema/sigema.env` de la instancia (o en Parameter Store, `/sigema/prod/*`) y el JSON de Firebase en `/etc/secrets/`. Ver [`deploy/aws/README.md`](deploy/aws/README.md).
 
 ---
 

@@ -1,0 +1,5 @@
+# Se agrega al final de /etc/caddy/Caddyfile (el bloque de me lo llevas queda igual).
+# sslip.io resuelve el nombre a la IP elástica; Caddy saca y renueva el certificado solo.
+sigema.18-228-200-158.sslip.io {
+	reverse_proxy 127.0.0.1:8081
+}

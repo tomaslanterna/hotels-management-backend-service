@@ -1,0 +1,25 @@
+# /etc/systemd/system/sigema.service
+[Unit]
+Description=SIGEMA API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Variables de entorno (las escribe sigema-deploy o se cargan a mano; nunca en git)
+EnvironmentFile=/etc/sigema/sigema.env
+# Cuenta de servicio de Firebase: systemd la copia a un directorio que solo ve este servicio
+LoadCredential=firebase.json:/etc/secrets/sigema-app-firebase-adminsdk-fbsvc-26868e797a.json
+Environment=FIREBASE_CREDENTIALS_FILE=%d/firebase.json
+WorkingDirectory=/opt/sigema
+ExecStart=/opt/sigema/api
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=300M
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
