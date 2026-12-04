@@ -144,6 +144,8 @@ func NewRouter(cfg RouterConfig) http.Handler {
 
 			// Notificaciones push
 			r.Post("/notifications/subscribe", cfg.NotificationHandler.Subscribe)
+			r.Get("/notifications", cfg.NotificationHandler.Inbox)
+			r.Post("/notifications/read", cfg.NotificationHandler.MarkRead)
 		})
 	})
 

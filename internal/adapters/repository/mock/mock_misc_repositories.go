@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
 )
@@ -121,4 +123,69 @@ func (p *PushSender) Messages() []domain.PushMessage {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return append([]domain.PushMessage(nil), p.Sent...)
+}
+
+// ── Avisos dentro de la app ─────────────────────────────────────────────────
+
+type inboxRow struct {
+	hotelID, userID string
+	n               domain.InboxNotification
+}
+
+func (r *notificationRepository) AddInbox(_ context.Context, items []domain.NewInboxNotification) error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	for _, it := range items {
+		u, ok := r.s.users[it.UserID]
+		if !ok || !u.Active || !u.InHotel(it.HotelID) {
+			continue
+		}
+		r.s.inbox = append(r.s.inbox, inboxRow{hotelID: it.HotelID, userID: it.UserID, n: domain.InboxNotification{
+			ID: uuid.NewString(), Type: it.Type, OrderID: it.OrderID, Title: it.Title, Body: it.Body, CreatedAt: it.CreatedAt,
+		}})
+	}
+	return nil
+}
+
+func (r *notificationRepository) ListInbox(_ context.Context, hotelID, userID string, limit int) ([]domain.InboxNotification, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	out := []domain.InboxNotification{}
+	// de la más nueva a la más vieja (se agregan en orden)
+	for i := len(r.s.inbox) - 1; i >= 0 && len(out) < limit; i-- {
+		row := r.s.inbox[i]
+		if row.hotelID == hotelID && row.userID == userID {
+			out = append(out, row.n)
+		}
+	}
+	return out, nil
+}
+
+func (r *notificationRepository) UnreadCount(_ context.Context, hotelID, userID string) (int, error) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	n := 0
+	for _, row := range r.s.inbox {
+		if row.hotelID == hotelID && row.userID == userID && row.n.ReadAt == nil {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (r *notificationRepository) MarkRead(_ context.Context, hotelID, userID string, ids []string, at time.Time) error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for i := range r.s.inbox {
+		row := &r.s.inbox[i]
+		if row.hotelID == hotelID && row.userID == userID && row.n.ReadAt == nil && (len(ids) == 0 || want[row.n.ID]) {
+			t := at
+			row.n.ReadAt = &t
+		}
+	}
+	return nil
 }

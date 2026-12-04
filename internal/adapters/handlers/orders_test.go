@@ -237,7 +237,8 @@ func TestOrdersUpdateStatus(t *testing.T) {
 		t.Fatalf("evento de estado: %+v", evs[0])
 	}
 
-	// avisos: asignación al técnico y resuelta al solicitante; nunca a otro hotel
+	// avisos: resuelta al solicitante; nunca a otro hotel. El técnico se la
+	// tomó él mismo, así que no recibe «te asignaron».
 	var assigned, resolved bool
 	for _, m := range app.push.Messages() {
 		for _, tk := range m.Tokens {
@@ -247,12 +248,12 @@ func TestOrdersUpdateStatus(t *testing.T) {
 		}
 		switch m.Data["type"] {
 		case "ORDER_ASSIGNED":
-			assigned = len(m.Tokens) == 1 && m.Tokens[0] == "tok-carlos"
+			assigned = true
 		case "ORDER_RESOLVED":
 			resolved = len(m.Tokens) == 1 && m.Tokens[0] == "tok-ana"
 		}
 	}
-	if !assigned || !resolved {
+	if assigned || !resolved {
 		t.Fatalf("avisos: %+v", app.push.Messages())
 	}
 

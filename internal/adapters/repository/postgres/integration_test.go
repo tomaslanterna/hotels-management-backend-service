@@ -333,6 +333,52 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("avisos de la campanita", func(t *testing.T) {
+		repo := postgres.NewNotificationRepository(db)
+		now := time.Now().UTC()
+		// un usuario nuevo del hotel A (en una copia de producción los ids de
+		// los usuarios del seed pueden existir de antes en otro hotel)
+		suffix := strings.ToLower(uuid.NewString()[:8])
+		u, err := postgres.NewUserRepository(db).Create(ctx, domain.NewUser{
+			ID: "it-" + suffix, HotelID: seedHotelA, Username: "it-avisos-" + suffix, PasswordHash: "x",
+			Name: "IT Avisos", Role: domain.RoleApplicant,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		uid := u.ID
+		err = repo.AddInbox(ctx, []domain.NewInboxNotification{
+			{HotelID: seedHotelA, UserID: uid, Type: domain.InboxOrderResolved, Title: "IT resuelta", Body: "IT", CreatedAt: now},
+			{HotelID: seedHotelA, UserID: uid, Type: domain.InboxOrderAssigned, Title: "IT asignada", Body: "IT", CreatedAt: now.Add(time.Second)},
+			// usuario de otro hotel: no se guarda
+			{HotelID: seedHotelB, UserID: uid, Type: domain.InboxOrderResolved, Title: "IT ajeno", Body: "IT", CreatedAt: now},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := repo.ListInbox(ctx, seedHotelA, uid, 50)
+		if err != nil || len(items) < 2 || items[0].Title != "IT asignada" {
+			t.Fatalf("avisos: %+v %v", items, err)
+		}
+		if b, _ := repo.ListInbox(ctx, seedHotelB, uid, 50); len(b) != 0 {
+			t.Fatalf("aviso en otro hotel: %+v", b)
+		}
+		before, _ := repo.UnreadCount(ctx, seedHotelA, uid)
+		if err := repo.MarkRead(ctx, seedHotelA, uid, []string{items[0].ID}, now); err != nil {
+			t.Fatal(err)
+		}
+		after, _ := repo.UnreadCount(ctx, seedHotelA, uid)
+		if after != before-1 {
+			t.Fatalf("sin leer: antes %d, después %d", before, after)
+		}
+		if err := repo.MarkRead(ctx, seedHotelA, uid, nil, now); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := repo.UnreadCount(ctx, seedHotelA, uid); n != 0 {
+			t.Fatalf("quedaron %d sin leer", n)
+		}
+	})
+
 	t.Run("reportes", func(t *testing.T) {
 		repo := postgres.NewReportRepository(db)
 		st, err := repo.Stats(ctx, seedHotelA, domain.TimeRange{})

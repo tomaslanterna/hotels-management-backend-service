@@ -79,6 +79,14 @@ type NotificationRepository interface {
 	TokensForUsers(ctx context.Context, hotelID string, userIDs []string) ([]string, error)
 	// TokensForRoles: dispositivos de los usuarios activos del hotel con esos roles.
 	TokensForRoles(ctx context.Context, hotelID string, roles []domain.Role) ([]string, error)
+
+	// AddInbox guarda avisos de la campanita (solo para usuarios activos del hotel).
+	AddInbox(ctx context.Context, items []domain.NewInboxNotification) error
+	// ListInbox: los avisos más nuevos del usuario en el hotel, hasta limit.
+	ListInbox(ctx context.Context, hotelID, userID string, limit int) ([]domain.InboxNotification, error)
+	UnreadCount(ctx context.Context, hotelID, userID string) (int, error)
+	// MarkRead marca como leídos esos ids del usuario (todos si ids está vacío).
+	MarkRead(ctx context.Context, hotelID, userID string, ids []string, at time.Time) error
 }
 
 type EquipmentRepository interface {

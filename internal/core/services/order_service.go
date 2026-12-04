@@ -155,7 +155,7 @@ func (s *orderService) Create(ctx context.Context, p domain.Principal, req domai
 		if !staff {
 			return nil, domain.Forbidden("solo mantenimiento puede asignar un técnico")
 		}
-		if assignee, err = s.resolveAssignee(ctx, p.HotelID, req.AssignedToID, req.OperatorName); err != nil {
+		if assignee, err = s.resolveAssignee(ctx, p, req.AssignedToID, req.OperatorName); err != nil {
 			return nil, err
 		}
 	}
@@ -225,7 +225,7 @@ func (s *orderService) UpdateStatus(ctx context.Context, p domain.Principal, id 
 	if req.AssignedToID != nil || strings.TrimSpace(req.OperatorName) != "" {
 		var err error
 		op := req.OperatorName
-		if assignee, err = s.resolveAssignee(ctx, p.HotelID, req.AssignedToID, &op); err != nil {
+		if assignee, err = s.resolveAssignee(ctx, p, req.AssignedToID, &op); err != nil {
 			return nil, err
 		}
 	}
@@ -272,10 +272,10 @@ func (s *orderService) UpdateStatus(ctx context.Context, p domain.Principal, id 
 		return nil, err
 	}
 	if resolved {
-		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderResolved(c, p.HotelID, *order) })
+		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderResolved(c, p.HotelID, p.UserID, *order) })
 	}
 	if assigned {
-		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderAssigned(c, p.HotelID, *order) })
+		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderAssigned(c, p.HotelID, p.UserID, *order) })
 	}
 	return order, nil
 }
@@ -326,7 +326,7 @@ func (s *orderService) Update(ctx context.Context, p domain.Principal, id string
 			return nil, domain.Forbidden("solo mantenimiento puede asignar un técnico")
 		}
 		var err error
-		if assignee, err = s.resolveAssignee(ctx, p.HotelID, req.AssignedToID, req.OperatorName); err != nil {
+		if assignee, err = s.resolveAssignee(ctx, p, req.AssignedToID, req.OperatorName); err != nil {
 			return nil, err
 		}
 	}
@@ -423,10 +423,10 @@ func (s *orderService) Update(ctx context.Context, p domain.Principal, id string
 	s.attachPhotos(ctx, p.HotelID, list)
 	order = &list[0]
 	if resolved {
-		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderResolved(c, p.HotelID, *order) })
+		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderResolved(c, p.HotelID, p.UserID, *order) })
 	}
 	if assigned {
-		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderAssigned(c, p.HotelID, *order) })
+		s.notify(ctx, func(c context.Context) error { return s.d.Notifier.NotifyOrderAssigned(c, p.HotelID, p.UserID, *order) })
 	}
 	return order, nil
 }
@@ -502,14 +502,20 @@ type assignment struct {
 	clear    bool
 }
 
+// assignable: las órdenes se asignan a técnicos. Un admin solo puede quedar
+// asignado si se la toma él mismo (al pasarla a «En proceso»).
+func assignable(p domain.Principal, u domain.User) bool {
+	return u.Active && (u.Role == domain.RoleTechnician || (u.Role == domain.RoleAdmin && u.ID == p.UserID))
+}
+
 // resolveAssignee: assignedToId (nuevo) o operatorName (front actual). "" saca la asignación.
-func (s *orderService) resolveAssignee(ctx context.Context, hotelID string, id, name *string) (*assignment, error) {
+func (s *orderService) resolveAssignee(ctx context.Context, p domain.Principal, id, name *string) (*assignment, error) {
 	if id != nil {
 		if *id == "" {
 			return &assignment{clear: true}, nil
 		}
-		u, err := s.d.Users.GetInHotel(ctx, hotelID, *id)
-		if err != nil || !u.Active || !(u.Role == domain.RoleTechnician || u.Role == domain.RoleAdmin) {
+		u, err := s.d.Users.GetInHotel(ctx, p.HotelID, *id)
+		if err != nil || !assignable(p, *u) {
 			return nil, domain.FieldError("assignedToId", "el técnico no existe en este hotel")
 		}
 		return &assignment{id: u.ID, name: u.Name}, nil
@@ -518,13 +524,13 @@ func (s *orderService) resolveAssignee(ctx context.Context, hotelID string, id, 
 	if n == "" {
 		return &assignment{clear: true}, nil
 	}
-	users, err := s.d.Users.FindByNameInHotel(ctx, hotelID, n)
+	users, err := s.d.Users.FindByNameInHotel(ctx, p.HotelID, n)
 	if err != nil {
 		return nil, err
 	}
 	var staff []domain.User
 	for _, u := range users {
-		if u.Role == domain.RoleTechnician || u.Role == domain.RoleAdmin {
+		if assignable(p, u) {
 			staff = append(staff, u)
 		}
 	}

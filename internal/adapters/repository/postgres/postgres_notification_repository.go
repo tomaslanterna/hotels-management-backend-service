@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/lib/pq"
 
@@ -78,4 +79,76 @@ func (r *notificationRepository) tokens(ctx context.Context, query string, args 
 		out = append(out, t)
 	}
 	return out, wrap(rows.Err(), "leyendo tokens push")
+}
+
+// ── Avisos dentro de la app ─────────────────────────────────────────────────
+
+// AddInbox inserta solo para usuarios activos del hotel: el JOIN con users
+// descarta a quien se desactivó o es de otro hotel.
+func (r *notificationRepository) AddInbox(ctx context.Context, items []domain.NewInboxNotification) error {
+	for _, n := range items {
+		_, err := r.db.ExecContext(ctx, `
+			INSERT INTO notifications (hotel_id, user_id, type, order_id, title, body, created_at)
+			SELECT $1, u.id, $3, $4, $5, $6, $7
+			FROM users u
+			WHERE u.id = $2 AND u.hotel_id = $1 AND u.active`,
+			n.HotelID, n.UserID, string(n.Type), n.OrderID, n.Title, n.Body, n.CreatedAt)
+		if err != nil {
+			return wrap(err, "guardando aviso")
+		}
+	}
+	return nil
+}
+
+func (r *notificationRepository) ListInbox(ctx context.Context, hotelID, userID string, limit int) ([]domain.InboxNotification, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, type, order_id, title, body, created_at, read_at
+		FROM notifications
+		WHERE hotel_id = $1 AND user_id = $2
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3`, hotelID, userID, limit)
+	if err != nil {
+		return nil, wrap(err, "listando avisos")
+	}
+	defer rows.Close()
+	out := []domain.InboxNotification{}
+	for rows.Next() {
+		var n domain.InboxNotification
+		var t string
+		var orderID sql.NullString
+		var readAt sql.NullTime
+		if err := rows.Scan(&n.ID, &t, &orderID, &n.Title, &n.Body, &n.CreatedAt, &readAt); err != nil {
+			return nil, wrap(err, "leyendo aviso")
+		}
+		n.Type = domain.InboxType(t)
+		if orderID.Valid {
+			n.OrderID = &orderID.String
+		}
+		if readAt.Valid {
+			at := readAt.Time
+			n.ReadAt = &at
+		}
+		out = append(out, n)
+	}
+	return out, wrap(rows.Err(), "listando avisos")
+}
+
+func (r *notificationRepository) UnreadCount(ctx context.Context, hotelID, userID string) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT count(*) FROM notifications
+		WHERE hotel_id = $1 AND user_id = $2 AND read_at IS NULL`, hotelID, userID).Scan(&n)
+	return n, wrap(err, "contando avisos sin leer")
+}
+
+func (r *notificationRepository) MarkRead(ctx context.Context, hotelID, userID string, ids []string, at time.Time) error {
+	q := `UPDATE notifications SET read_at = $3
+		WHERE hotel_id = $1 AND user_id = $2 AND read_at IS NULL`
+	args := []any{hotelID, userID, at}
+	if len(ids) > 0 {
+		q += ` AND id = ANY($4::uuid[])`
+		args = append(args, pq.Array(ids))
+	}
+	_, err := r.db.ExecContext(ctx, q, args...)
+	return wrap(err, "marcando avisos como leídos")
 }

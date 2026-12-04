@@ -61,9 +61,14 @@ type ReportService interface {
 
 type NotificationService interface {
 	Subscribe(ctx context.Context, p domain.Principal, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error)
+	// Inbox: avisos de la campanita del usuario y cuántos no leyó.
+	Inbox(ctx context.Context, p domain.Principal) (*domain.Inbox, error)
+	MarkRead(ctx context.Context, p domain.Principal, req domain.MarkNotificationsReadRequest) (*domain.UnreadCount, error)
+
 	NotifyOrderCreated(ctx context.Context, hotelID string, o domain.Order) error
-	NotifyOrderAssigned(ctx context.Context, hotelID string, o domain.Order) error
-	NotifyOrderResolved(ctx context.Context, hotelID string, o domain.Order) error
+	// actorID es quien hizo el cambio: no se le avisa a sí mismo.
+	NotifyOrderAssigned(ctx context.Context, hotelID, actorID string, o domain.Order) error
+	NotifyOrderResolved(ctx context.Context, hotelID, actorID string, o domain.Order) error
 }
 
 type ControlService interface {
