@@ -18,7 +18,7 @@ SIGEMA Backend es el servicio REST de mantenimiento hotelero **multi-hotel**. Ca
 - libro de novedades;
 - pantalla de Inicio;
 - reportes;
-- avisos push (FCM).
+- avisos push (FCM) y avisos dentro de la app (campanita).
 
 Stack: **Go** + **Chi** (`github.com/go-chi/chi/v5`) + **PostgreSQL (Neon)** con `lib/pq`, migraciones con **goose**, **Firebase** (FCM y Storage), en **Arquitectura Hexagonal (Ports & Adapters)**.
 
@@ -77,7 +77,8 @@ render.yaml              # Deploy en Render
 - **Expansión y contracción.**
   - Tanda A (00001–00012) se aplica **antes** del deploy y es aditiva: columnas nullable, tablas nuevas, backfill.
   - Tanda B (00013, contracción) se aplica **después** del deploy: NOT NULL, UNIQUE, CHECK.
-  - 00014 (rutina piscina) es de expansión: amplía CHECK y agrega datos. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 14.
+  - 00014 (rutina piscina) es de expansión: amplía CHECK y agrega datos. Se aplica **antes** del deploy.
+  - 00015 (avisos de la campanita) es de expansión: tabla nueva. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 15.
   - Nunca se borran columnas en la misma migración que las reemplaza.
 - **Primero en una rama de Neon.** Toda migración se prueba en una rama creada desde producción, con `go run ./cmd/migrate up-to N` y los tests de integración. Recién después, y con OK explícito, se aplica en producción.
 - **Convenciones.**

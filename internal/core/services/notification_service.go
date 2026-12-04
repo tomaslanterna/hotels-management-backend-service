@@ -4,6 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"hotels-management-backend-service/internal/core/domain"
 	"hotels-management-backend-service/internal/core/ports"
@@ -13,11 +16,12 @@ type notificationService struct {
 	repo   ports.NotificationRepository
 	users  ports.UserRepository
 	sender ports.PushSender
+	clock  func() time.Time
 }
 
 // NewNotificationService: sender puede ser nil (modo simulación: solo log).
 func NewNotificationService(repo ports.NotificationRepository, users ports.UserRepository, sender ports.PushSender) ports.NotificationService {
-	return &notificationService{repo: repo, users: users, sender: sender}
+	return &notificationService{repo: repo, users: users, sender: sender, clock: time.Now}
 }
 
 func (s *notificationService) Subscribe(ctx context.Context, p domain.Principal, req domain.SubscribeNotificationRequest) (*domain.GenericResponse, error) {
@@ -63,38 +67,105 @@ func (s *notificationService) NotifyOrderCreated(ctx context.Context, hotelID st
 	if err != nil {
 		return err
 	}
+	// Si se cargó ya asignada a otro, también le queda en la campanita.
+	if o.AssignedToID != nil && (o.ApplicantID == nil || *o.AssignedToID != *o.ApplicantID) {
+		if err := s.inbox(ctx, hotelID, *o.AssignedToID, domain.InboxOrderAssigned, o,
+			"Te asignaron la orden #"+itoa(o.Number), o.Location+" · "+truncate(o.Description, 120)); err != nil {
+			return err
+		}
+	}
 	return s.dispatch(ctx, hotelID, "🛠️ Nueva orden #"+itoa(o.Number)+": "+o.Location,
 		"Prioridad "+string(o.Priority)+" · "+truncate(o.Description, 120),
 		map[string]string{"orderId": o.ID, "type": "NEW_ORDER", "priority": string(o.Priority)}, tokens)
 }
 
-func (s *notificationService) NotifyOrderAssigned(ctx context.Context, hotelID string, o domain.Order) error {
-	if o.AssignedToID == nil {
+// NotifyOrderAssigned avisa al técnico asignado (campanita y push), salvo que
+// se la haya tomado él mismo.
+func (s *notificationService) NotifyOrderAssigned(ctx context.Context, hotelID, actorID string, o domain.Order) error {
+	if o.AssignedToID == nil || *o.AssignedToID == actorID {
 		return nil
+	}
+	title := "Te asignaron la orden #" + itoa(o.Number)
+	body := o.Location + " · " + truncate(o.Description, 120)
+	if err := s.inbox(ctx, hotelID, *o.AssignedToID, domain.InboxOrderAssigned, o, title, body); err != nil {
+		return err
 	}
 	tokens, err := s.repo.TokensForUsers(ctx, hotelID, []string{*o.AssignedToID})
 	if err != nil {
 		return err
 	}
-	return s.dispatch(ctx, hotelID, "📋 Te asignaron la orden #"+itoa(o.Number),
-		o.Location+" · "+truncate(o.Description, 120),
+	return s.dispatch(ctx, hotelID, "📋 "+title, body,
 		map[string]string{"orderId": o.ID, "type": "ORDER_ASSIGNED"}, tokens)
 }
 
-func (s *notificationService) NotifyOrderResolved(ctx context.Context, hotelID string, o domain.Order) error {
-	if o.ApplicantID == nil {
+// NotifyOrderResolved avisa a quien cargó la orden (campanita y push), salvo
+// que la haya resuelto él mismo.
+func (s *notificationService) NotifyOrderResolved(ctx context.Context, hotelID, actorID string, o domain.Order) error {
+	if o.ApplicantID == nil || *o.ApplicantID == actorID {
 		return nil
-	}
-	tokens, err := s.repo.TokensForUsers(ctx, hotelID, []string{*o.ApplicantID})
-	if err != nil {
-		return err
 	}
 	who := "El equipo de mantenimiento"
 	if o.OperatorName != nil && *o.OperatorName != "" {
 		who = *o.OperatorName
 	}
-	return s.dispatch(ctx, hotelID, "✅ Orden #"+itoa(o.Number)+" resuelta", who+" completó la reparación en "+o.Location+".",
+	title := "Orden #" + itoa(o.Number) + " resuelta"
+	body := who + " completó la reparación en " + o.Location + "."
+	if err := s.inbox(ctx, hotelID, *o.ApplicantID, domain.InboxOrderResolved, o, title, body); err != nil {
+		return err
+	}
+	tokens, err := s.repo.TokensForUsers(ctx, hotelID, []string{*o.ApplicantID})
+	if err != nil {
+		return err
+	}
+	return s.dispatch(ctx, hotelID, "✅ "+title, body,
 		map[string]string{"orderId": o.ID, "type": "ORDER_RESOLVED", "status": string(domain.StatusResolved)}, tokens)
+}
+
+func (s *notificationService) inbox(ctx context.Context, hotelID, userID string, t domain.InboxType, o domain.Order, title, body string) error {
+	id := o.ID
+	return s.repo.AddInbox(ctx, []domain.NewInboxNotification{{
+		HotelID: hotelID, UserID: userID, Type: t, OrderID: &id,
+		Title: truncate(title, 200), Body: truncate(body, 500), CreatedAt: s.clock().UTC(),
+	}})
+}
+
+func (s *notificationService) Inbox(ctx context.Context, p domain.Principal) (*domain.Inbox, error) {
+	if err := p.RequireHotel(); err != nil {
+		return nil, err
+	}
+	items, err := s.repo.ListInbox(ctx, p.HotelID, p.UserID, domain.InboxLimit)
+	if err != nil {
+		return nil, err
+	}
+	unread, err := s.repo.UnreadCount(ctx, p.HotelID, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.Inbox{Items: items, UnreadCount: unread}, nil
+}
+
+func (s *notificationService) MarkRead(ctx context.Context, p domain.Principal, req domain.MarkNotificationsReadRequest) (*domain.UnreadCount, error) {
+	if err := p.RequireHotel(); err != nil {
+		return nil, err
+	}
+	if len(req.IDs) > domain.InboxLimit {
+		return nil, domain.FieldError("ids", "demasiados avisos en un solo pedido")
+	}
+	ids := make([]string, 0, len(req.IDs))
+	for _, id := range req.IDs {
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, domain.FieldError("ids", "id de aviso inválido")
+		}
+		ids = append(ids, id)
+	}
+	if err := s.repo.MarkRead(ctx, p.HotelID, p.UserID, ids, s.clock().UTC()); err != nil {
+		return nil, err
+	}
+	unread, err := s.repo.UnreadCount(ctx, p.HotelID, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	return &domain.UnreadCount{UnreadCount: unread}, nil
 }
 
 func (s *notificationService) dispatch(ctx context.Context, hotelID, title, body string, data map[string]string, tokens []string) error {

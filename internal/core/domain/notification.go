@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 type NotificationKeys struct {
 	P256dh string `json:"p256dh,omitempty"`
 	Auth   string `json:"auth,omitempty"`
@@ -35,4 +37,54 @@ type PushMessage struct {
 	Body   string
 	Data   map[string]string
 	Tokens []string
+}
+
+// ── Avisos dentro de la app ─────────────────────────────────────────────────
+
+type InboxType string
+
+const (
+	InboxOrderResolved InboxType = "ORDER_RESOLVED"
+	InboxOrderAssigned InboxType = "ORDER_ASSIGNED"
+)
+
+// InboxLimit: cuántos avisos devuelve la lista (los más nuevos).
+const InboxLimit = 50
+
+// InboxNotification es un aviso de la campanita.
+type InboxNotification struct {
+	ID        string     `json:"id"`
+	Type      InboxType  `json:"type"`
+	OrderID   *string    `json:"orderId"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ReadAt    *time.Time `json:"readAt"`
+}
+
+// NewInboxNotification es lo que se guarda al resolver o asignar una orden.
+type NewInboxNotification struct {
+	HotelID   string
+	UserID    string
+	Type      InboxType
+	OrderID   *string
+	Title     string
+	Body      string
+	CreatedAt time.Time
+}
+
+// Inbox es la respuesta de GET /notifications.
+type Inbox struct {
+	Items       []InboxNotification `json:"items"`
+	UnreadCount int                 `json:"unreadCount"`
+}
+
+// MarkNotificationsReadRequest: ids vacío marca todas como leídas.
+type MarkNotificationsReadRequest struct {
+	IDs []string `json:"ids"`
+}
+
+// UnreadCount es la respuesta de POST /notifications/read.
+type UnreadCount struct {
+	UnreadCount int `json:"unreadCount"`
 }

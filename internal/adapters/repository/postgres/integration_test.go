@@ -333,6 +333,41 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("avisos de la campanita", func(t *testing.T) {
+		repo := postgres.NewNotificationRepository(db)
+		now := time.Now().UTC()
+		err := repo.AddInbox(ctx, []domain.NewInboxNotification{
+			{HotelID: seedHotelA, UserID: "usr-colaborador", Type: domain.InboxOrderResolved, Title: "IT resuelta", Body: "IT", CreatedAt: now},
+			{HotelID: seedHotelA, UserID: "usr-colaborador", Type: domain.InboxOrderAssigned, Title: "IT asignada", Body: "IT", CreatedAt: now.Add(time.Second)},
+			// usuario de otro hotel: no se guarda
+			{HotelID: seedHotelB, UserID: "usr-colaborador", Type: domain.InboxOrderResolved, Title: "IT ajeno", Body: "IT", CreatedAt: now},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := repo.ListInbox(ctx, seedHotelA, "usr-colaborador", 50)
+		if err != nil || len(items) < 2 || items[0].Title != "IT asignada" {
+			t.Fatalf("avisos: %+v %v", items, err)
+		}
+		if b, _ := repo.ListInbox(ctx, seedHotelB, "usr-colaborador", 50); len(b) != 0 {
+			t.Fatalf("aviso en otro hotel: %+v", b)
+		}
+		before, _ := repo.UnreadCount(ctx, seedHotelA, "usr-colaborador")
+		if err := repo.MarkRead(ctx, seedHotelA, "usr-colaborador", []string{items[0].ID}, now); err != nil {
+			t.Fatal(err)
+		}
+		after, _ := repo.UnreadCount(ctx, seedHotelA, "usr-colaborador")
+		if after != before-1 {
+			t.Fatalf("sin leer: antes %d, después %d", before, after)
+		}
+		if err := repo.MarkRead(ctx, seedHotelA, "usr-colaborador", nil, now); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := repo.UnreadCount(ctx, seedHotelA, "usr-colaborador"); n != 0 {
+			t.Fatalf("quedaron %d sin leer", n)
+		}
+	})
+
 	t.Run("reportes", func(t *testing.T) {
 		repo := postgres.NewReportRepository(db)
 		st, err := repo.Stats(ctx, seedHotelA, domain.TimeRange{})

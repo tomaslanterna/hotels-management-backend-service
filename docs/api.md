@@ -104,7 +104,7 @@ Body: `{ "name": "…", "avatarUrl": "https://…" }`. Devuelve el usuario.
 | POST | `/users` (alias `/auth/users`) | `{ username, password, name, role: ADMIN\|TECHNICIAN\|APPLICANT, roleTitle?, cargo?, avatarUrl?, area? }` responde `201`. El usuario nuevo tiene que cambiar la contraseña al entrar. |
 | PUT | `/users/{id}` (alias `/auth/users/{id}`) | Campos opcionales. `password` resetea la contraseña y obliga a cambiarla. `active: false` desactiva. Un ADMIN no puede cambiar su propio rol ni desactivarse. |
 | DELETE | `/users/{id}` (alias) | Desactiva al usuario; no lo borra, porque sigue en el historial. |
-| GET | `/technicians` | ADMIN o TECHNICIAN. `[ { id, name, role, avatarUrl } ]`: técnicos y administradores activos, para asignar órdenes. |
+| GET | `/technicians` | ADMIN o TECHNICIAN. `[ { id, name, role, avatarUrl } ]`: técnicos activos (rol TECHNICIAN), para asignar órdenes. Los admins no aparecen. |
 
 ## Catálogos
 
@@ -136,7 +136,7 @@ Estados: `PENDING`, `IN_PROGRESS`, `RESOLVED`, `REJECTED`. Prioridades: `ALTA`, 
 | GET | `/orders/{id}` | `404` si es de otro hotel o, para un APPLICANT, si no es suya. |
 | POST | `/orders` | `{ priority?, location \| sectorId + placeDetail?, failureType \| failureTypeId?, description, observations?, assignedToId? \| operatorName?, status?, photoBase64? }` responde `201 { status, id, number, message, order }`. El solicitante es el usuario del token. Solo el staff puede asignar o elegir el estado inicial. Avisa por push a mantenimiento. |
 | PUT | `/orders/{id}` | Edición. El APPLICANT solo puede editar sus órdenes pendientes y solo cancelarlas (`status: REJECTED`). Genera eventos `EDITED`. |
-| PATCH | `/orders/{id}/status` | Staff. `{ status, assignedToId? \| operatorName?, comment? }` responde `{ status, message, order }`. Genera eventos `STATUS_CHANGED` y `ASSIGNED` y avisa por push (asignada al técnico, resuelta al solicitante). |
+| PATCH | `/orders/{id}/status` | Staff. `{ status, assignedToId? \| operatorName?, comment? }` responde `{ status, message, order }`. Genera eventos `STATUS_CHANGED` y `ASSIGNED` y avisa (campanita y push): asignada al técnico, resuelta al solicitante. Nadie recibe aviso de lo que hizo él mismo. |
 | GET | `/orders/{id}/events` | Historial, del más nuevo al más viejo: `[ { id, kind: CREATED\|STATUS_CHANGED\|ASSIGNED\|EDITED\|COMMENT, fromStatus, toStatus, assignedToId, assignedToName, actorId, actorName, comment, createdAt } ]` |
 | POST | `/orders/{id}/attachments` | Multipart, campo `file`: JPEG, PNG o WEBP, de hasta 5 MB y como máximo 10 por orden. Responde `201 Attachment`. |
 
@@ -330,9 +330,22 @@ Período: `?from=AAAA-MM-DD&to=AAAA-MM-DD` (días locales, inclusive) o `?timefr
 | GET | `/reports/sectors` | `[ { sectorId, sector, count, percentage } ]` |
 | POST | `/reports/export` | Body `{ dateRange? \| from?, to?, status?, priority?, location?, failureType?, format?: "csv" }` (`"ALL"` no filtra). Devuelve hasta 5000 órdenes en JSON, o CSV si `format = "csv"`. El CSV trae número, fechas en hora local y celdas protegidas contra fórmulas. |
 
+## Asignación de órdenes
+
+Las órdenes se asignan solo a **técnicos** (rol TECHNICIAN) activos del hotel. Asignar a otro rol responde 400 (`assignedToId` u `operatorName`). La única excepción es un ADMIN que se toma la orden él mismo (al pasarla a «En proceso» sin técnico asignado).
+
+## Avisos (campanita)
+
+Se crean al **resolver** una orden (para quien la cargó) y al **asignarla** (para el técnico), salvo que el cambio lo haya hecho la misma persona. Cualquier rol con hotel.
+
+| Método | Ruta | Descripción |
+| :--- | :--- | :--- |
+| GET | `/notifications` | `{ items: [ { id, type: ORDER_RESOLVED\|ORDER_ASSIGNED, orderId, title, body, createdAt, readAt } ], unreadCount }`. Los 50 más nuevos, del más nuevo al más viejo. |
+| POST | `/notifications/read` | `{ ids?: [uuid] }` marca esos avisos como leídos; sin `ids`, todos. Responde `{ unreadCount }`. Ids ajenos se ignoran; un id que no es UUID responde 400. |
+
 ## Notificaciones push
 
-`POST /notifications/subscribe` con `{ "token": "<FCM token>", "deviceType"?: "web" }`. El usuario, su rol y su hotel salen del token de sesión (`userId`, `userRole` y demás del body se ignoran). Los avisos llegan solo a usuarios activos del mismo hotel.
+`POST /notifications/subscribe` con `{ "token": "<FCM token>", "deviceType"?: "web" }`. El usuario, su rol y su hotel salen del token de sesión (`userId`, `userRole` y demás del body se ignoran). Los avisos llegan solo a usuarios activos del mismo hotel. Hoy solo la app de Android registra su token; en la web los avisos llegan por la campanita.
 
 ## Infraestructura
 

@@ -27,12 +27,13 @@ func (s *userService) List(ctx context.Context, p domain.Principal, q domain.Pag
 	return s.users.ListInHotel(ctx, p.HotelID, nil, false, q)
 }
 
-// ListTechnicians: los que pueden recibir una orden (para el selector de técnico).
+// ListTechnicians: los que pueden recibir una orden (para el selector de
+// técnico). Solo técnicos de mantenimiento: los admins no se asignan.
 func (s *userService) ListTechnicians(ctx context.Context, p domain.Principal) ([]domain.UserRef, error) {
 	if err := p.RequireInHotel(domain.RoleAdmin, domain.RoleTechnician); err != nil {
 		return nil, err
 	}
-	page, err := s.users.ListInHotel(ctx, p.HotelID, []domain.Role{domain.RoleTechnician, domain.RoleAdmin}, true, domain.PageQuery{Limit: 500})
+	page, err := s.users.ListInHotel(ctx, p.HotelID, []domain.Role{domain.RoleTechnician}, true, domain.PageQuery{Limit: 500})
 	if err != nil {
 		return nil, err
 	}

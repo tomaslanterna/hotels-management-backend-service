@@ -28,3 +28,28 @@ func (h *NotificationHandler) Subscribe(w http.ResponseWriter, r *http.Request) 
 	}
 	respondWithJSON(w, http.StatusOK, resp)
 }
+
+// Inbox: GET /notifications — avisos de la campanita y cuántos no leyó.
+func (h *NotificationHandler) Inbox(w http.ResponseWriter, r *http.Request) {
+	resp, err := h.notifications.Inbox(r.Context(), principal(r))
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, resp)
+}
+
+// MarkRead: POST /notifications/read {ids?} — sin ids marca todas.
+func (h *NotificationHandler) MarkRead(w http.ResponseWriter, r *http.Request) {
+	var req domain.MarkNotificationsReadRequest
+	if err := decodeJSON(w, r, &req, 0); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	resp, err := h.notifications.MarkRead(r.Context(), principal(r), req)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	respondWithJSON(w, http.StatusOK, resp)
+}
