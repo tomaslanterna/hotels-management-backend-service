@@ -1,0 +1,66 @@
+#!/bin/bash
+# /usr/local/bin/sigema-deploy: instala o actualiza la API de SIGEMA en la EC2.
+# Se corre como root (Administrador de sesiones o SSM). Sin "set -x": no debe dejar secretos en los logs.
+#
+# Secretos, en este orden:
+#   1. Parameter Store (SecureString) bajo /sigema/prod/: DATABASE_URL, JWT_SECRET y, opcionales,
+#      FIREBASE_CREDENTIALS_JSON y FIREBASE_STORAGE_BUCKET. Si existe /sigema/prod/DATABASE_URL,
+#      el script reescribe /etc/sigema/sigema.env y el JSON de Firebase.
+#   2. Si no existe, usa /etc/sigema/sigema.env y el JSON de /etc/secrets tal como están.
+set -euo pipefail
+umask 077
+REGION=sa-east-1
+BUCKET=melollevas-test-314764577846-sa-east-1
+P=/sigema/prod
+ENV_FILE=/etc/sigema/sigema.env
+FB=/etc/secrets/sigema-app-firebase-adminsdk-fbsvc-26868e797a.json
+
+get() { aws ssm get-parameter --region $REGION --name "$P/$1" --with-decryption --query Parameter.Value --output text; }
+opt() { get "$1" 2>/dev/null || true; }
+check() { case "$2" in *"'"*|*$'\n'*|*\\*) echo "el valor de $1 tiene comillas simples, barras invertidas o saltos de línea" >&2; exit 1;; esac; }
+
+mkdir -p /etc/sigema /etc/secrets /opt/sigema
+chmod 700 /etc/sigema /etc/secrets
+
+if aws ssm get-parameter --region $REGION --name "$P/DATABASE_URL" --query Parameter.Name --output text >/dev/null 2>&1; then
+  db="$(get DATABASE_URL)"; check DATABASE_URL "$db"
+  jwt="$(get JWT_SECRET)"; check JWT_SECRET "$jwt"
+  [ ${#jwt} -ge 32 ] || { echo "JWT_SECRET tiene menos de 32 caracteres" >&2; exit 1; }
+  bucket="$(opt FIREBASE_STORAGE_BUCKET)"; check FIREBASE_STORAGE_BUCKET "$bucket"
+  nofb=""
+  fb="$(opt FIREBASE_CREDENTIALS_JSON)"
+  if [ -n "$fb" ]; then
+    printf '%s' "$fb" | python3 -c 'import json,sys; json.dump(json.load(sys.stdin), sys.stdout)' > "$FB.new"
+  else
+    : > "$FB.new"; nofb="FIREBASE_CREDENTIALS_FILE="
+  fi
+  mv "$FB.new" "$FB"
+  cat > "$ENV_FILE.new" <<ENV
+APP_ENV=production
+PORT=8081
+JWT_TTL=12h
+DATABASE_URL='$db'
+JWT_SECRET='$jwt'
+FIREBASE_STORAGE_BUCKET='$bucket'
+$nofb
+ENV
+  mv "$ENV_FILE.new" "$ENV_FILE"
+  echo "usando Parameter Store ($P)"
+else
+  [ -s "$ENV_FILE" ] || { echo "no hay secretos en Parameter Store ni $ENV_FILE" >&2; exit 1; }
+  [ -e "$FB" ] || : > "$FB"
+  chmod 600 "$ENV_FILE" "$FB"
+  echo "usando $ENV_FILE"
+fi
+
+aws s3 cp --quiet --region $REGION "s3://$BUCKET/deploy/sigema-api" /opt/sigema/api.new
+chmod 755 /opt/sigema/api.new
+mv /opt/sigema/api.new /opt/sigema/api
+systemctl restart sigema
+for _ in $(seq 30); do
+  if curl -fsS -o /dev/null http://127.0.0.1:8081/health 2>/dev/null; then echo "sigema: ok"; exit 0; fi
+  sleep 2
+done
+echo "sigema no responde /health" >&2
+journalctl -u sigema -n 30 --no-pager -o cat >&2
+exit 1
