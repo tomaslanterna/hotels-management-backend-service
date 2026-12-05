@@ -111,12 +111,34 @@ func TestLogbookValidationAndRoles(t *testing.T) {
 		}
 	}
 	expect(t, app.do("POST", "/v1/logbook", mock.UserAppA, domain.CreateLogbookEntryRequest{Text: "x"}), http.StatusForbidden, nil)
-	expect(t, app.do("GET", "/v1/logbook", mock.UserAppA, nil), http.StatusForbidden, nil)
 	expect(t, app.do("GET", "/v1/logbook", "", nil), http.StatusUnauthorized, nil)
 	// sin id lo genera el servidor
 	var e domain.LogbookEntry
 	expect(t, app.do("POST", "/v1/logbook", mock.UserTechA, domain.CreateLogbookEntryRequest{Text: "Corte de luz 5 min"}), http.StatusCreated, &e)
 	if _, err := uuid.Parse(e.ID); err != nil {
 		t.Fatalf("id: %q", e.ID)
+	}
+
+	// El solicitante lee el libro de su hotel (solo lectura)
+	var page domain.Page[domain.LogbookEntry]
+	expect(t, app.do("GET", "/v1/logbook", mock.UserAppA, nil), http.StatusOK, &page)
+	found := false
+	for _, it := range page.Items {
+		found = found || it.ID == e.ID
+	}
+	if !found {
+		t.Fatalf("el solicitante no ve la novedad %s", e.ID)
+	}
+	expect(t, app.do("GET", "/v1/logbook/"+e.ID, mock.UserAppA, nil), http.StatusOK, nil)
+	expect(t, app.do("PATCH", "/v1/logbook/"+e.ID+"/resolve", mock.UserAppA, domain.ResolveLogbookEntryRequest{}), http.StatusForbidden, nil)
+	expect(t, uploadTo(app, "/v1/logbook/"+e.ID+"/attachments", mock.UserAppA), http.StatusForbidden, nil)
+	// ... y no ve las de otro hotel
+	expect(t, app.do("GET", "/v1/logbook/"+e.ID, mock.UserAppB, nil), http.StatusNotFound, nil)
+	var pageB domain.Page[domain.LogbookEntry]
+	expect(t, app.do("GET", "/v1/logbook", mock.UserAppB, nil), http.StatusOK, &pageB)
+	for _, it := range pageB.Items {
+		if it.ID == e.ID {
+			t.Fatal("el solicitante de B ve una novedad de A")
+		}
 	}
 }

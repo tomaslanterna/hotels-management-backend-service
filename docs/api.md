@@ -43,7 +43,7 @@ Cada respuesta trae `X-Request-Id`. Si el cliente manda uno, se reutiliza.
 | `SUPERADMIN` | Gestionar hoteles. Tiene los permisos de ADMIN sobre el hotel que elige con `X-Hotel-Id`. |
 | `ADMIN` | Todo lo de su hotel: usuarios, catálogos, equipos, estándares y reportes. |
 | `TECHNICIAN` | Órdenes (ver todas, cambiar estado), controles, consumos, novedades, Inicio. |
-| `APPLICANT` | Crear órdenes y ver solo las suyas. Puede editarlas o cancelarlas mientras estén pendientes. En Inicio ve solo sus contadores. |
+| `APPLICANT` | Crear órdenes y ver solo las suyas. Puede editarlas o cancelarlas mientras estén pendientes. Lee el libro de novedades (sin anotar ni resolver). En Inicio ve solo sus contadores. |
 
 Fechas: los instantes van en RFC 3339 (`2026-06-10T12:30:00Z`). Las fechas de día (`date`, `localDate`, `from`, `to`) van como `AAAA-MM-DD`, en la zona horaria del hotel (`hotel.timezone`, por defecto `America/Montevideo`).
 
@@ -275,7 +275,7 @@ El consumo no se guarda: se calcula con `LEAD()`. `consumption` es la lectura si
 
 ## Libro de novedades
 
-Para ADMIN y TECHNICIAN.
+Leer (`GET /logbook` y `GET /logbook/{id}`) es para todos los roles del hotel; APPLICANT lo ve en solo lectura. Anotar, resolver y subir fotos es para ADMIN y TECHNICIAN (APPLICANT recibe `403`).
 
 | Método | Ruta | Notas |
 | --- | --- | --- |

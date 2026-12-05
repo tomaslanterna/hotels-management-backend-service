@@ -50,9 +50,11 @@ func (s *logbookService) withPhotos(ctx context.Context, hotelID string, entries
 	}
 }
 
+// Leer el libro (List y Get) es para todos los roles del hotel: el solicitante
+// lo ve en solo lectura. Anotar, resolver y subir fotos es del equipo de mantenimiento.
 func (s *logbookService) List(ctx context.Context, p domain.Principal, lq ports.LogbookQuery, q domain.PageQuery) (domain.Page[domain.LogbookEntry], error) {
 	empty := domain.Page[domain.LogbookEntry]{Items: []domain.LogbookEntry{}}
-	if err := requireStaff(p); err != nil {
+	if err := p.RequireHotel(); err != nil {
 		return empty, err
 	}
 	f := domain.LogbookFilter{SectorID: strings.TrimSpace(lq.SectorID), Pending: lq.Pending}
@@ -88,7 +90,7 @@ func (s *logbookService) List(ctx context.Context, p domain.Principal, lq ports.
 }
 
 func (s *logbookService) Get(ctx context.Context, p domain.Principal, id string) (*domain.LogbookEntry, error) {
-	if err := requireStaff(p); err != nil {
+	if err := p.RequireHotel(); err != nil {
 		return nil, err
 	}
 	e, err := s.d.Entries.Get(ctx, p.HotelID, id)
