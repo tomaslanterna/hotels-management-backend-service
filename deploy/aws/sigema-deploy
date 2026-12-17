@@ -4,7 +4,7 @@
 #
 # Secretos, en este orden:
 #   1. Parameter Store (SecureString) bajo /sigema/prod/: DATABASE_URL, JWT_SECRET y, opcionales,
-#      FIREBASE_CREDENTIALS_JSON y FIREBASE_STORAGE_BUCKET. Si existe /sigema/prod/DATABASE_URL,
+#      FIREBASE_CREDENTIALS_JSON, FIREBASE_STORAGE_BUCKET y PHOTOS_S3_BUCKET. Si existe /sigema/prod/DATABASE_URL,
 #      el script reescribe /etc/sigema/sigema.env y el JSON de Firebase.
 #   2. Si no existe, usa /etc/sigema/sigema.env y el JSON de /etc/secrets tal como están.
 set -euo pipefail
@@ -27,6 +27,7 @@ if aws ssm get-parameter --region $REGION --name "$P/DATABASE_URL" --query Param
   jwt="$(get JWT_SECRET)"; check JWT_SECRET "$jwt"
   [ ${#jwt} -ge 32 ] || { echo "JWT_SECRET tiene menos de 32 caracteres" >&2; exit 1; }
   bucket="$(opt FIREBASE_STORAGE_BUCKET)"; check FIREBASE_STORAGE_BUCKET "$bucket"
+  photos="$(opt PHOTOS_S3_BUCKET)"; check PHOTOS_S3_BUCKET "$photos"
   nofb=""
   fb="$(opt FIREBASE_CREDENTIALS_JSON)"
   if [ -n "$fb" ]; then
@@ -42,6 +43,8 @@ JWT_TTL=12h
 DATABASE_URL='$db'
 JWT_SECRET='$jwt'
 FIREBASE_STORAGE_BUCKET='$bucket'
+PHOTOS_S3_BUCKET='$photos'
+PHOTOS_S3_REGION=$REGION
 $nofb
 ENV
   mv "$ENV_FILE.new" "$ENV_FILE"
