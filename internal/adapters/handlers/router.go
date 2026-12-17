@@ -22,6 +22,7 @@ type RouterConfig struct {
 	ControlHandler      *ControlHandler
 	ConsumptionHandler  *ConsumptionHandler
 	LogbookHandler      *LogbookHandler
+	KenfixHandler       *KenfixHandler
 	HomeHandler         *HomeHandler
 }
 
@@ -135,6 +136,11 @@ func NewRouter(cfg RouterConfig) http.Handler {
 			r.Post("/logbook", cfg.LogbookHandler.Create)
 			r.Patch("/logbook/{id}/resolve", cfg.LogbookHandler.Resolve)
 			r.Post("/logbook/{id}/attachments", cfg.LogbookHandler.UploadPhoto)
+
+			// Ken-Fix (revisión preventiva de habitaciones)
+			if cfg.KenfixHandler != nil {
+				r.Route("/kenfix", cfg.KenfixHandler.Routes)
+			}
 
 			// Reportes
 			r.Get("/reports/summary", cfg.ReportHandler.GetSummary)

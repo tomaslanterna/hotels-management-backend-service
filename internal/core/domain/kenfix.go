@@ -69,6 +69,8 @@ const (
 	BlockOpen      KenfixBlockStatus = "OPEN"
 	BlockDone      KenfixBlockStatus = "DONE"
 	BlockCancelled KenfixBlockStatus = "CANCELLED"
+	// BlocksClosed es solo un filtro de listado: hechos o anulados.
+	BlocksClosed KenfixBlockStatus = "CLOSED"
 )
 
 // ── Configuración ───────────────────────────────────────────────────────────
@@ -356,6 +358,12 @@ type KenfixReview struct {
 	CountsForPlan bool    `json:"countsForPlan"` // es la revisión válida de su grupo
 	WasDue        bool    `json:"wasDue"`        // a la habitación ya le tocaba (cuenta para la meta)
 	SupersededBy  *string `json:"supersededBy"`  // otra revisión cargada antes de los días mínimos la reemplaza
+}
+
+// Fields devuelve los campos editables de la revisión.
+func (r KenfixReview) Fields() KenfixReviewFields {
+	return KenfixReviewFields{Date: r.Date, Status: r.Status, BlockPriority: r.BlockPriority, BlockDate: r.BlockDate,
+		Details: r.Details, Checklist: r.Checklist}
 }
 
 // KenfixReviewRequest: POST /kenfix/reviews.
@@ -867,6 +875,7 @@ func sortedKeys(m map[int]bool) []int {
 
 // HomeKenfix es el resumen de Ken-Fix en Inicio.
 type HomeKenfix struct {
+	Rooms          int    `json:"rooms"`
 	BlocksToday    []int  `json:"blocksToday"`    // habitaciones que se bloquean hoy
 	BlocksTomorrow []int  `json:"blocksTomorrow"` // y mañana
 	Released       bool   `json:"released"`       // ya pasó la hora de liberación de hoy
@@ -938,4 +947,12 @@ func AnyRoomNumber(v any) (int, bool) {
 		return n, ok && ValidRoomNumber(n)
 	}
 	return 0, false
+}
+
+// KenfixNotifyResult resume el aviso "se bloquean hoy" de un hotel.
+type KenfixNotifyResult struct {
+	HotelID string `json:"hotelId"`
+	Sent    bool   `json:"sent"`
+	Rooms   []int  `json:"rooms"`
+	Reason  string `json:"reason,omitempty"`
 }

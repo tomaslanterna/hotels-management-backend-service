@@ -300,6 +300,79 @@ Leer (`GET /logbook` y `GET /logbook/{id}`) es para todos los roles del hotel; A
 
 `LogbookEntry`: `{ id, sectorId, sector, place, location, text, occurredAt, localDate, startTime, endTime, authorId, authorName, pending, pendingNote, resolvedAt, resolvedById, resolvedByName, resolutionNote, createdAt, photos }`
 
+## Ken-Fix (revisión preventiva de habitaciones)
+
+Todo `/kenfix` es para ADMIN y TECHNICIAN; APPLICANT recibe `403`. Solo ADMIN puede tocar la configuración, el catálogo, las frecuencias, el uso del año, el log, el importador y el aviso manual. El back calcula todo lo derivado (estado, próxima fecha, orden de prioridad, meta semanal, qué revisiones cuentan), así que el front no repite esas reglas. Las reglas están en `docs/kenfix.md`.
+
+| Método | Ruta | Notas |
+| --- | --- | --- |
+| GET | `/kenfix/plan` | `KenfixPlan`, todo lo que necesitan Hoy, Semana y Plan en un pedido. |
+| PUT | `/kenfix/settings` | ADMIN. Campos opcionales: `{ cycleMonths 1–24, alertDays 0–180, minDaysBetweenReviews 0–90, arrivalCutoff "HH:MM", blockReleaseTime "HH:MM", staleUnscheduledDays 1–90, checklistItems [1 a 30 ítems de hasta 80 caracteres] }`. Responde `KenfixSettings`. |
+| POST | `/kenfix/rooms` | ADMIN. `{ numbers: [101, 102] }` agrega al catálogo con frecuencia 1×. Responde `{ applied, added, ignored }`; los inválidos van a `ignored`. |
+| PUT | `/kenfix/rooms/frequencies` | ADMIN. `{ three: [..], two: [..] }`. El resto del catálogo queda en 1×. Un número en las dos listas da `400`. |
+| PUT | `/kenfix/rooms/usage` | ADMIN. `{ items: [{ room, nights 0–366 }] }`. Es un dato interno para ordenar y nunca sale en la API. |
+| PATCH | `/kenfix/rooms/{number}` | ADMIN. `{ frequency?, outOfService?, notes? }`; `notes: null` borra la nota. |
+| GET | `/kenfix/rooms/{number}/reviews` | `[KenfixReview]` de esa habitación, de la más nueva a la más vieja, con fotos. |
+| GET | `/kenfix/reviews?from=&to=&limit=&before=` | Historial: `{items, nextCursor}` ordenado por fecha. Por defecto trae el último año; el rango máximo es de 2 años; `limit` por defecto es 500 (máximo 2000). No incluye fotos. |
+| POST | `/kenfix/reviews` | Ver abajo. Idempotente por `id`: `201` o `200`; un id de otro hotel da `409 ID_TAKEN`. |
+| PATCH | `/kenfix/reviews/{id}` | Campos opcionales: `{ date, status, blockPriority, blockDate, details, checklist, closeOpenBlock }`. |
+| DELETE | `/kenfix/reviews/{id}` | `204`. Si la revisión abrió un bloqueo que sigue abierto, el bloqueo queda anulado. |
+| POST | `/kenfix/reviews/{id}/attachments` | Foto (multipart `file`). |
+| GET | `/kenfix/blocks?status=OPEN\|CLOSED&since=` | Abiertos (por defecto), ordenados por prioridad y antigüedad; o cerrados (hechos y anulados) desde `since`, por defecto los últimos 30 días, máximo 500. |
+| PATCH | `/kenfix/blocks/{id}` | `{ priority?, details?, blockDate?, returnDate? }`. `blockDate: null` = «Sin fecha». Si el bloqueo está cerrado da `409`. |
+| POST | `/kenfix/blocks/{id}/done` · `/cancel` · `/reopen` | Hecho, anular, reabrir. Responde `409 NOT_OPEN` / `NOT_CLOSED` si el bloqueo no estaba en el estado esperado; `409 DUPLICATE` si al reabrir la habitación ya tiene otro bloqueo abierto. |
+| POST | `/kenfix/blocks/dates` | Importa fechas del PDF de recepción: `{ items: [{ room, blockDate, returnDate? }] }` → `{ applied, ignored }`. Las habitaciones sin bloqueo abierto se ignoran. |
+| POST | `/kenfix/blocks/exported` | Anota que se bajó el PDF de bloqueos. Responde `{ previousExportAt, exportedAt }`, para marcar lo nuevo desde la última vez. |
+| GET | `/kenfix/vacancy/today` | Lista de libres de **hoy** (día local del hotel), o `null`. La de ayer nunca se usa. |
+| PUT | `/kenfix/vacancy/today` | `{ items: [{ room, arrival?, rawStatus? }] }` reemplaza la de hoy. Si `rawStatus` contiene «Arrival», la habitación tiene llegada. Los números fuera del catálogo van a `ignored`; si no queda ninguno, `400`. |
+| GET | `/kenfix/audit?limit=&before=` | ADMIN. Log de cambios: `{ items: [{ id, entity, entityId, room, action, summary, actorId, actorName, at }], nextCursor }`. |
+| POST | `/kenfix/import?dryRun=true` | ADMIN. Carga inicial desde el respaldo de la app vieja (ver `docs/kenfix.md`). Con `dryRun` solo cuenta y avisa. Importar dos veces no duplica. |
+| POST | `/kenfix/notify-today` | ADMIN. Manda ya el aviso «se bloquean hoy» (una vez por día, igual que el automático). Responde `{ hotelId, sent, rooms, reason }`. |
+
+`POST /kenfix/reviews`:
+
+```json
+{ "id": "uuid-del-cliente", "room": 412, "date": "2026-12-16", "status": "BLOCK_PENDING",
+  "blockPriority": "ALTA", "blockDate": "2026-12-18", "details": "Pierde la ducha",
+  "checklist": [{ "item": "Ducha", "result": "PROBLEM" }, { "item": "Canilla", "result": "OK" }],
+  "closeOpenBlock": false }
+```
+
+- `status`: `OK`, `OCCUPIED`, `BLOCK_PENDING`, `BLOCK_IMMEDIATE` o `PENDING_REVIEW`. `OCCUPIED` y `PENDING_REVIEW` no cuentan para el plan.
+- `date` es opcional y por defecto es hoy. No puede ser futura.
+- `blockPriority` va solo con un bloqueo y por defecto es `MEDIA`. `blockDate` va solo con `BLOCK_PENDING`.
+- Un bloqueo abre o actualiza el bloqueo abierto de la habitación (hay uno solo por habitación). Una revisión `OK` con `closeOpenBlock: true` lo cierra como hecho. Si se corrige la revisión que abrió el bloqueo y deja de ser un bloqueo, el bloqueo queda anulado.
+- `checklist`: los ítems sin marcar no se mandan; `result` es `OK` o `PROBLEM`.
+
+`KenfixReview`: `{ id, room, date, status, blockPriority, blockDate, details, checklist, blockId, createdById, createdByName, createdAt, updatedById, updatedByName, updatedAt, photos, countsForPlan, wasDue, supersededBy }`. Dos revisiones a menos de `minDaysBetweenReviews` (14) se juntan y cuenta la última: la anterior viene con `countsForPlan: false` y `supersededBy`. `wasDue` indica que a la habitación ya le tocaba (si no, se revisó antes de tiempo).
+
+`KenfixBlock`: `{ id, room, immediate, priority, details, detectedOn, blockDate, returnDate, status: OPEN|DONE|CANCELLED, originReviewId, problemItems, photos, closedAt, closedById, closedByName, createdAt, updatedAt }`. Las fotos son las de la revisión que lo abrió.
+
+`KenfixPlan`:
+
+```json
+{
+  "today": "2026-12-16", "now": "…", "timezone": "America/Montevideo",
+  "settings": { "cycleMonths": 6, "alertDays": 30, "minDaysBetweenReviews": 14, "arrivalCutoff": "12:00",
+                "blockReleaseTime": "12:00", "staleUnscheduledDays": 7, "checklistItems": ["…"],
+                "lastBlockExportAt": null, "updatedAt": null },
+  "week": { "start": "2026-12-14", "end": "2026-12-20", "goal": 6, "reviewsPerCycle": 143, "done": 2,
+            "doneRooms": [101, 205], "earlyRooms": [], "listSize": 18 },
+  "rooms": [{ "number": 412, "floor": 4, "frequency": 3, "outOfService": false, "notes": null,
+              "state": "OVERDUE", "due": true, "lastReviewId": "…", "lastReviewDate": "2026-09-01",
+              "lastReviewStatus": "OK", "nextDueDate": "2026-10-31", "alertFrom": "2026-10-21",
+              "daysToDue": -46, "priorityRank": 0, "validReviewsInCycle": 2, "reviewedThisWeek": false,
+              "openBlockId": null }],
+  "blocks": [KenfixBlock],
+  "vacancy": { "date", "loadedAt", "loadedById", "loadedByName", "items": [{ "room", "arrival", "rawStatus" }] },
+  "usageLoaded": 120
+}
+```
+
+- `state`: `UP_TO_DATE` (al día), `DUE_SOON` (le toca pronto), `OVERDUE` (vencida), `NEVER` (sin revisar) o `OUT_OF_SERVICE` (fuera de servicio: queda fuera de listas, metas y conteos).
+- `priorityRank` solo viene si `due` es true (0 es la más urgente).
+- `usageLoaded` dice cuántas habitaciones tienen cargado el uso; el dato en sí no se muestra.
+
 ## Inicio
 
 ### `GET /home/today`
@@ -314,12 +387,15 @@ Leer (`GET /logbook` y `GET /logbook/{id}`) es para todos los roles del hotel; A
   "consumption": { "done": true, "readingId": "…", "doneAt": "…", "doneBy": "…" },
   "alerts": { "outOfRange": [HomeAlert], "down": [HomeAlert] },
   "orders": { "pending": 3, "inProgress": 1, "resolvedToday": 2, "assignedToMe": 1, "highPriorityOpen": 1 },
-  "logbook": { "pending": 1, "latest": [LogbookEntry, …hasta 3] }
+  "logbook": { "pending": 1, "latest": [LogbookEntry, …hasta 3] },
+  "kenfix": { "rooms": 40, "blocksToday": [402], "blocksTomorrow": [], "released": false, "releaseTime": "12:00",
+              "weekDone": 2, "weekGoal": 6, "overdue": 5, "openBlocks": 3 }
 }
 ```
 
 - **Rutinas:** se espera un control por cada turno de cada plantilla activa (check list mañana y noche, SAC mañana, piscina mañana y noche = 5). Cuenta como hecha si hay un control de ese turno con fecha de hoy.
 - **Alertas:** salen del último control de cada tipo. `outOfRange` son los números fuera de su rango (en la piscina, el pH). `down` son los equipos en `OFF`, `OUT_OF_SERVICE` o `FAIL`; en la rutina piscina solo `FAIL`, porque la caldera de la piscina pasa meses fuera de servicio. `HomeAlert` es `{ runId, type, performedAt, itemId, key, section, label, state, number, unit, normalMin, normalMax }`.
+- **Ken-Fix:** `kenfix` es `null` si el hotel no tiene habitaciones cargadas. `released` indica que ya pasó la hora de liberación de hoy.
 - **APPLICANT:** recibe solo `date`, `hotel` y `orders` (contados sobre sus propias órdenes); el resto viene en `null`.
 
 ## Reportes (ADMIN)
@@ -373,11 +449,11 @@ Las órdenes se asignan solo a **técnicos** (rol TECHNICIAN) activos del hotel.
 
 ## Avisos (campanita)
 
-Se crean al **resolver** una orden (para quien la cargó) y al **asignarla** (para el técnico), salvo que el cambio lo haya hecho la misma persona. Cualquier rol con hotel.
+Se crean al **resolver** una orden (para quien la cargó) y al **asignarla** (para el técnico), salvo que el cambio lo haya hecho la misma persona. Cualquier rol con hotel. Ken-Fix agrega `KENFIX_BLOCKS_TODAY` («se bloquean hoy», para ADMIN y TECHNICIAN), que viene con `orderId: null` y en el push trae `url: /kenfix/bloqueos`.
 
 | Método | Ruta | Descripción |
 | :--- | :--- | :--- |
-| GET | `/notifications` | `{ items: [ { id, type: ORDER_RESOLVED\|ORDER_ASSIGNED, orderId, title, body, createdAt, readAt } ], unreadCount }`. Los 50 más nuevos, del más nuevo al más viejo. |
+| GET | `/notifications` | `{ items: [ { id, type: ORDER_RESOLVED\|ORDER_ASSIGNED\|KENFIX_BLOCKS_TODAY, orderId, title, body, createdAt, readAt } ], unreadCount }`. Los 50 más nuevos, del más nuevo al más viejo. |
 | POST | `/notifications/read` | `{ ids?: [uuid] }` marca esos avisos como leídos; sin `ids`, todos. Responde `{ unreadCount }`. Ids ajenos se ignoran; un id que no es UUID responde 400. |
 
 ## Notificaciones push

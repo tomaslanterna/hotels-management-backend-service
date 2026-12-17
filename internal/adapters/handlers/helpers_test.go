@@ -94,6 +94,11 @@ func newTestApp(t *testing.T) *testApp {
 		Storage: files, Notifier: notificationService, Clock: clock.Now, SyncNotifications: true,
 	})
 
+	kenfixService := services.NewKenfixService(services.KenfixDeps{
+		Kenfix: mock.NewKenfixRepository(store), Hotels: hotelRepo, Attachments: mock.NewAttachmentRepository(store),
+		Storage: files, Notifier: notificationService, Clock: clock.Now,
+	})
+
 	router := handlers.NewRouter(handlers.RouterConfig{
 		AuthService:    authService,
 		AuthHandler:    handlers.NewAuthHandler(authService, userService),
@@ -118,8 +123,9 @@ func newTestApp(t *testing.T) *testApp {
 		})),
 		HomeHandler: handlers.NewHomeHandler(services.NewHomeService(services.HomeDeps{
 			Hotels: hotelRepo, Controls: mock.NewControlRepository(store), Consumption: mock.NewConsumptionRepository(store),
-			Orders: orderRepo, Logbook: mock.NewLogbookRepository(store), Clock: clock.Now,
+			Orders: orderRepo, Logbook: mock.NewLogbookRepository(store), Kenfix: kenfixService, Clock: clock.Now,
 		})),
+		KenfixHandler: handlers.NewKenfixHandler(kenfixService),
 	})
 	return &testApp{t: t, router: router, store: store, tokens: tokens, clock: clock, tok: map[string]string{}, push: push, files: files}
 }

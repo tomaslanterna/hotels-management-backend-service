@@ -146,3 +146,55 @@ type LogbookRepository interface {
 	Resolve(ctx context.Context, hotelID, id, userID string, at time.Time, note *string) error
 	CountPending(ctx context.Context, hotelID string) (int, error)
 }
+
+// KenfixRepository: Ken-Fix (revisión preventiva de habitaciones). Todo por hotel.
+type KenfixRepository interface {
+	// Settings devuelve la configuración del hotel (la por defecto si todavía no tiene).
+	Settings(ctx context.Context, hotelID string) (domain.KenfixSettings, error)
+	SaveSettings(ctx context.Context, hotelID string, s domain.KenfixSettings, userID string, at time.Time) error
+	// MarkBlockExport guarda la hora del PDF para recepción y devuelve la anterior.
+	MarkBlockExport(ctx context.Context, hotelID string, at time.Time) (*time.Time, error)
+	// ClaimDailyPush anota que el aviso de hoy ya salió. Devuelve false si ya estaba anotado.
+	ClaimDailyPush(ctx context.Context, hotelID string, day domain.Date) (bool, error)
+
+	// Rooms ordena por número.
+	Rooms(ctx context.Context, hotelID string) ([]domain.KenfixRoom, error)
+	// AddRooms agrega los números que faltan (1×, en servicio) y devuelve cuántos agregó.
+	AddRooms(ctx context.Context, hotelID string, numbers []int) (int, error)
+	UpdateRoom(ctx context.Context, hotelID string, number int, p domain.KenfixRoomPatch) (*domain.KenfixRoom, error)
+	// SetFrequencies pone la frecuencia de cada número; el resto del hotel queda en 1×.
+	SetFrequencies(ctx context.Context, hotelID string, byNumber map[int]int) error
+	// SetUsage guarda las noches de uso de esos números (los demás no cambian).
+	SetUsage(ctx context.Context, hotelID string, byNumber map[int]int) error
+
+	// Reviews: las revisiones (sin fotos) de una habitación o, con roomID vacío,
+	// de todo el hotel, de la más nueva a la más vieja. Hasta 20 000.
+	Reviews(ctx context.Context, hotelID, roomID string) ([]domain.KenfixReview, error)
+	Review(ctx context.Context, hotelID, id string) (*domain.KenfixReview, error)
+	// SaveReview crea (create=true, idempotente por id) o edita la revisión y, en
+	// la misma transacción, con el bloqueo abierto de la habitación bloqueado,
+	// aplica lo que decide decide. created=false si ya existía (reintento): en
+	// ese caso no se toca nada. Conflict ID_TAKEN si el id es de otro hotel.
+	SaveReview(ctx context.Context, row domain.KenfixReviewRow, create bool,
+		decide func(open *domain.KenfixBlock) (domain.KenfixBlockChange, error)) (created bool, err error)
+	// DeleteReview borra la revisión (y anula el bloqueo abierto que abrió).
+	DeleteReview(ctx context.Context, hotelID, id, actorID string, at time.Time) error
+
+	// Blocks: status BlockOpen (abiertos) o BlocksClosed (hechos y anulados con
+	// closed_at desde closedSince), hasta limit. Abiertos por prioridad y antigüedad;
+	// cerrados del más reciente al más viejo.
+	Blocks(ctx context.Context, hotelID string, status domain.KenfixBlockStatus, closedSince *time.Time, limit int) ([]domain.KenfixBlock, error)
+	Block(ctx context.Context, hotelID, id string) (*domain.KenfixBlock, error)
+	// UpdateBlock bloquea el bloqueo, llama a change y guarda lo que devuelve.
+	// Conflict si al reabrir la habitación ya tiene otro abierto.
+	UpdateBlock(ctx context.Context, hotelID, id string, change func(cur domain.KenfixBlock) (domain.KenfixBlock, error)) (*domain.KenfixBlock, error)
+
+	// Vacancy devuelve la lista de libres de ese día, o nil.
+	Vacancy(ctx context.Context, hotelID string, day domain.Date) (*domain.KenfixVacancyList, error)
+	// SaveVacancy reemplaza la lista del día.
+	SaveVacancy(ctx context.Context, hotelID string, l domain.KenfixVacancyList) error
+
+	AddAudit(ctx context.Context, a domain.NewKenfixAudit) error
+	// Audit: del más nuevo al más viejo.
+	Audit(ctx context.Context, hotelID string, q domain.PageQuery) (domain.Page[domain.KenfixAuditEntry], error)
+}

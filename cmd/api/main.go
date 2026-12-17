@@ -113,6 +113,11 @@ func run() error {
 		Catalogs: catalogRepo, Hotels: hotelRepo, Attachments: attachmentRepo, Storage: fileStorage,
 	})
 
+	kenfixService := services.NewKenfixService(services.KenfixDeps{
+		Kenfix: postgres.NewKenfixRepository(db), Hotels: hotelRepo, Attachments: attachmentRepo,
+		Storage: fileStorage, Notifier: notificationService,
+	})
+
 	// 5. HTTP
 	router := handlers.NewRouter(handlers.RouterConfig{
 		AuthService:         authService,
@@ -130,8 +135,10 @@ func run() error {
 			Entries: logbookRepo, Catalogs: catalogRepo, Hotels: hotelRepo,
 			Attachments: attachmentRepo, Storage: fileStorage,
 		})),
+		KenfixHandler: handlers.NewKenfixHandler(kenfixService),
 		HomeHandler: handlers.NewHomeHandler(services.NewHomeService(services.HomeDeps{
 			Hotels: hotelRepo, Controls: controlRepo, Consumption: consumptionRepo, Orders: orderRepo, Logbook: logbookRepo,
+			Kenfix: kenfixService,
 		})),
 	})
 

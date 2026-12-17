@@ -10,9 +10,10 @@ import (
 type AttachmentOwner string
 
 const (
-	OwnerOrder      AttachmentOwner = "ORDER"
-	OwnerLogbook    AttachmentOwner = "LOGBOOK"
-	OwnerControlRun AttachmentOwner = "CONTROL_RUN"
+	OwnerOrder        AttachmentOwner = "ORDER"
+	OwnerLogbook      AttachmentOwner = "LOGBOOK"
+	OwnerControlRun   AttachmentOwner = "CONTROL_RUN"
+	OwnerKenfixReview AttachmentOwner = "KENFIX_REVIEW"
 )
 
 // MaxAttachmentBytes es el tamaño máximo de una foto (5 MB).

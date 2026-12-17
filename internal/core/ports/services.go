@@ -71,6 +71,9 @@ type NotificationService interface {
 	// actorID es quien hizo el cambio: no se le avisa a sí mismo.
 	NotifyOrderAssigned(ctx context.Context, hotelID, actorID string, o domain.Order) error
 	NotifyOrderResolved(ctx context.Context, hotelID, actorID string, o domain.Order) error
+	// NotifyKenfixBlocksToday avisa (campanita y push) a ADMIN y TECHNICIAN qué
+	// habitaciones se bloquean hoy.
+	NotifyKenfixBlocksToday(ctx context.Context, hotelID string, rooms []int, releaseTime string) error
 }
 
 type ControlService interface {
@@ -115,4 +118,46 @@ type LogbookQuery struct {
 
 type HomeService interface {
 	Today(ctx context.Context, p domain.Principal) (*domain.HomeToday, error)
+}
+
+type KenfixService interface {
+	Plan(ctx context.Context, p domain.Principal) (*domain.KenfixPlan, error)
+	UpdateSettings(ctx context.Context, p domain.Principal, req domain.KenfixSettingsRequest) (*domain.KenfixSettings, error)
+
+	AddRooms(ctx context.Context, p domain.Principal, req domain.KenfixRoomsRequest) (*domain.KenfixBulkResult, error)
+	UpdateRoom(ctx context.Context, p domain.Principal, number int, req domain.KenfixRoomPatch) (*domain.KenfixRoom, error)
+	SetFrequencies(ctx context.Context, p domain.Principal, req domain.KenfixFrequenciesRequest) (*domain.KenfixBulkResult, error)
+	SetUsage(ctx context.Context, p domain.Principal, req domain.KenfixUsageRequest) (*domain.KenfixBulkResult, error)
+
+	RoomReviews(ctx context.Context, p domain.Principal, number int) ([]domain.KenfixReview, error)
+	// Reviews: revisiones del hotel entre from y to (fechas de revisión), con
+	// los datos calculados, sin fotos. Paginado del más nuevo al más viejo.
+	Reviews(ctx context.Context, p domain.Principal, from, to string, q domain.PageQuery) (domain.Page[domain.KenfixReview], error)
+	// CreateReview devuelve created=false si ya existía (reintento).
+	CreateReview(ctx context.Context, p domain.Principal, req domain.KenfixReviewRequest) (*domain.KenfixReview, bool, error)
+	UpdateReview(ctx context.Context, p domain.Principal, id string, req domain.KenfixReviewPatch) (*domain.KenfixReview, error)
+	DeleteReview(ctx context.Context, p domain.Principal, id string) error
+	AddReviewPhoto(ctx context.Context, p domain.Principal, id string, data []byte) (*domain.Attachment, error)
+
+	// Blocks: status OPEN (por defecto) o CLOSED (cerrados desde since, por defecto 30 días).
+	Blocks(ctx context.Context, p domain.Principal, status, since string) ([]domain.KenfixBlock, error)
+	UpdateBlock(ctx context.Context, p domain.Principal, id string, req domain.KenfixBlockPatch) (*domain.KenfixBlock, error)
+	// BlockOp: domain.BlockOpDone, BlockOpCancel o BlockOpReopen.
+	BlockOp(ctx context.Context, p domain.Principal, id, op string) (*domain.KenfixBlock, error)
+	ApplyBlockDates(ctx context.Context, p domain.Principal, req domain.KenfixBlockDatesRequest) (*domain.KenfixBlockDatesResult, error)
+	MarkBlocksExported(ctx context.Context, p domain.Principal) (*domain.KenfixExportMark, error)
+
+	TodayVacancy(ctx context.Context, p domain.Principal) (*domain.KenfixVacancyList, error)
+	SaveTodayVacancy(ctx context.Context, p domain.Principal, req domain.KenfixVacancyRequest) (*domain.KenfixVacancyResult, error)
+
+	Audit(ctx context.Context, p domain.Principal, q domain.PageQuery) (domain.Page[domain.KenfixAuditEntry], error)
+	Import(ctx context.Context, p domain.Principal, req domain.KenfixImportRequest, dryRun bool) (*domain.KenfixImportResult, error)
+
+	// NotifyToday (ADMIN) manda ya el aviso de hoy del hotel, si hay bloqueos y no salió.
+	NotifyToday(ctx context.Context, p domain.Principal) (*domain.KenfixNotifyResult, error)
+	// RunDailyNotifications es el job: recorre los hoteles activos y manda el
+	// aviso de los que están en horario (de las 7 hasta la hora de liberación).
+	RunDailyNotifications(ctx context.Context) ([]domain.KenfixNotifyResult, error)
+	// Home: el resumen para Inicio (nil si el hotel no cargó habitaciones).
+	Home(ctx context.Context, hotel domain.Hotel) (*domain.HomeKenfix, error)
 }
