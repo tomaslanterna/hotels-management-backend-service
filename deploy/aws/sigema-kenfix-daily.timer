@@ -1,0 +1,13 @@
+# /etc/systemd/system/sigema-kenfix-daily.timer
+# Cada 15 minutos: el aviso sale una sola vez por día y por hotel, entre las 7:00
+# y la hora de liberación de bloqueos (hora local de cada hotel).
+[Unit]
+Description=SIGEMA Ken-Fix: aviso de bloqueos del día cada 15 minutos
+
+[Timer]
+OnCalendar=*:00/15
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
