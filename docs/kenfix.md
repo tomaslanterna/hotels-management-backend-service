@@ -88,7 +88,7 @@ Inicio (`GET /v1/home/today`) trae el resumen `kenfix` para ADMIN y TECHNICIAN. 
 - push FCM a ADMIN y TECHNICIAN con `data: {type: "KENFIX_BLOCKS_TODAY", url: "/kenfix/bloqueos"}`;
 - aviso en la campanita (`KENFIX_BLOCKS_TODAY`, `orderId: null`).
 
-Solo sale entre las **7:00** (hora local del hotel) y la hora de liberación (`blockReleaseTime`). `kenfix_settings.last_daily_push_on` evita repetirlo. Por eso la tarea se puede correr cada 15 minutos: la primera corrida dentro de la ventana lo manda y las demás no hacen nada. El ADMIN también lo puede mandar a mano desde Plan (`POST /kenfix/notify-today`), con la misma marca.
+Solo sale entre las **7:00** (hora local del hotel) y la hora de liberación (`blockReleaseTime`). `kenfix_settings.last_daily_push_on` evita repetirlo. Por eso la tarea se puede correr cada 15 minutos: la primera corrida dentro de la ventana lo manda y las demás no hacen nada. El ADMIN también lo puede mandar a mano desde Resumen, en Ajustes (`POST /kenfix/notify-today`), con la misma marca.
 
 Variables: `DATABASE_URL` y las de Firebase de la API (`FIREBASE_CREDENTIALS_JSON` o `FIREBASE_CREDENTIALS_FILE`). Sin Firebase, el aviso igual queda en la campanita. La salida es un JSON por hotel (`hotelId`, `sent`, `rooms`, `reason`).
 
