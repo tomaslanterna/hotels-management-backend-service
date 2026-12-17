@@ -17,7 +17,9 @@ type HomeDeps struct {
 	Consumption ports.ConsumptionRepository
 	Orders      ports.OrderRepository
 	Logbook     ports.LogbookRepository
-	Clock       ports.Clock
+	// Kenfix es opcional: sin él, Inicio no trae el resumen de Ken-Fix.
+	Kenfix ports.KenfixService
+	Clock  ports.Clock
 }
 
 // homeService arma la pantalla de Inicio con datos del día del hotel.
@@ -68,6 +70,11 @@ func (s *homeService) Today(ctx context.Context, p domain.Principal) (*domain.Ho
 	}
 	if out.Logbook, err = s.logbook(ctx, p.HotelID); err != nil {
 		return nil, err
+	}
+	if s.d.Kenfix != nil {
+		if out.Kenfix, err = s.d.Kenfix.Home(ctx, *hotel); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

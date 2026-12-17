@@ -121,6 +121,46 @@ func (s *notificationService) NotifyOrderResolved(ctx context.Context, hotelID, 
 		map[string]string{"orderId": o.ID, "type": "ORDER_RESOLVED", "status": string(domain.StatusResolved)}, tokens)
 }
 
+// NotifyKenfixBlocksToday avisa a los ADMIN y TECHNICIAN activos del hotel
+// (campanita y push) qué habitaciones se bloquean hoy.
+func (s *notificationService) NotifyKenfixBlocksToday(ctx context.Context, hotelID string, rooms []int, releaseTime string) error {
+	if len(rooms) == 0 {
+		return nil
+	}
+	nums := make([]string, len(rooms))
+	for i, r := range rooms {
+		nums[i] = itoa(r)
+	}
+	title := "Se bloquea hoy la " + nums[0]
+	if len(rooms) > 1 {
+		title = "Se bloquean hoy " + itoa(len(rooms)) + " habitaciones"
+	}
+	body := strings.Join(nums, ", ") + " · se liberan a las " + releaseTime
+	roles := []domain.Role{domain.RoleAdmin, domain.RoleTechnician}
+	users, err := s.users.ListInHotel(ctx, hotelID, roles, true, domain.PageQuery{Limit: 500})
+	if err != nil {
+		return err
+	}
+	now := s.clock().UTC()
+	items := make([]domain.NewInboxNotification, 0, len(users.Items))
+	for _, u := range users.Items {
+		items = append(items, domain.NewInboxNotification{
+			HotelID: hotelID, UserID: u.ID, Type: domain.InboxKenfixBlocksToday,
+			Title: truncate(title, 200), Body: truncate(body, 500), CreatedAt: now,
+		})
+	}
+	if len(items) > 0 {
+		if err := s.repo.AddInbox(ctx, items); err != nil {
+			return err
+		}
+	}
+	tokens, err := s.repo.TokensForRoles(ctx, hotelID, roles)
+	if err != nil {
+		return err
+	}
+	return s.dispatch(ctx, hotelID, "🛏️ "+title, body, map[string]string{"type": "KENFIX_BLOCKS_TODAY", "url": "/kenfix/bloqueos"}, tokens)
+}
+
 func (s *notificationService) inbox(ctx context.Context, hotelID, userID string, t domain.InboxType, o domain.Order, title, body string) error {
 	id := o.ID
 	return s.repo.AddInbox(ctx, []domain.NewInboxNotification{{

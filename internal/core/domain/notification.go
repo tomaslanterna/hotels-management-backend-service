@@ -46,6 +46,8 @@ type InboxType string
 const (
 	InboxOrderResolved InboxType = "ORDER_RESOLVED"
 	InboxOrderAssigned InboxType = "ORDER_ASSIGNED"
+	// InboxKenfixBlocksToday: Ken-Fix, habitaciones que se bloquean hoy (sin orden).
+	InboxKenfixBlocksToday InboxType = "KENFIX_BLOCKS_TODAY"
 )
 
 // InboxLimit: cuántos avisos devuelve la lista (los más nuevos).

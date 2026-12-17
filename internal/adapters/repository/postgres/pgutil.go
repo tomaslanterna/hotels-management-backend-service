@@ -50,6 +50,10 @@ func mapErr(err error, notFound string) error {
 
 func duplicateMessage(constraint string) string {
 	switch {
+	case strings.Contains(constraint, "kenfix_blocks_open_room"):
+		return "la habitación ya tiene un bloqueo abierto"
+	case strings.Contains(constraint, "kenfix_rooms"):
+		return "la habitación ya está en el catálogo"
 	case strings.Contains(constraint, "username"):
 		return "ya existe un usuario con ese nombre de usuario"
 	case strings.Contains(constraint, "slug"):

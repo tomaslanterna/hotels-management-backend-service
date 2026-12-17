@@ -52,6 +52,7 @@ type Store struct {
 	ctl      controlData
 	cons     consumptionData
 	logbook  map[string]*logbookRow
+	kf       kenfixData
 }
 
 var defaultSectors = []string{

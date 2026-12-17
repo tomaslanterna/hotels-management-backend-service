@@ -1,0 +1,21 @@
+# /etc/systemd/system/sigema-kenfix-daily.service
+# Aviso diario de Ken-Fix «se bloquean hoy» (ver docs/kenfix.md). Lo dispara sigema-kenfix-daily.timer.
+[Unit]
+Description=SIGEMA Ken-Fix: aviso de bloqueos del día
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/sigema/sigema.env
+LoadCredential=firebase.json:/etc/secrets/sigema-app-firebase-adminsdk-fbsvc-26868e797a.json
+Environment=FIREBASE_CREDENTIALS_FILE=%d/firebase.json
+WorkingDirectory=/opt/sigema
+ExecStart=/opt/sigema/jobs kenfix-daily
+TimeoutStartSec=120
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=200M

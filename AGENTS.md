@@ -2,7 +2,7 @@
 
 Guía de arquitectura y de trabajo para desarrolladores y agentes de IA que mantienen o amplían **SIGEMA Backend**.
 
-Los contratos de la API (requests, responses, errores y ejemplos) están en **[`docs/api.md`](docs/api.md)**.
+Los contratos de la API (requests, responses, errores y ejemplos) están en **[`docs/api.md`](docs/api.md)**. Las reglas de Ken-Fix (plan de revisión de habitaciones, importador y aviso diario) están en **[`docs/kenfix.md`](docs/kenfix.md)**.
 
 ---
 
@@ -16,6 +16,7 @@ SIGEMA Backend es el servicio REST de mantenimiento hotelero **multi-hotel**. Ca
 - equipos;
 - consumos de gas y agua;
 - libro de novedades;
+- Ken-Fix: plan de revisión preventiva de habitaciones, bloqueos y aviso diario «se bloquean hoy»;
 - pantalla de Inicio;
 - reportes;
 - avisos push (FCM) y avisos dentro de la app (campanita).
@@ -30,11 +31,12 @@ Stack: **Go** + **Chi** (`github.com/go-chi/chi/v5`) + **PostgreSQL (Neon)** con
 cmd/
   api/main.go            # Arma todo: config, DB, verificación de esquema, repos → services → handlers, servidor
   migrate/main.go        # CLI de migraciones (status, up, up-to N, down, down-to N, seed, create-superadmin)
+  jobs/main.go           # Tareas programadas: `jobs kenfix-daily` (aviso diario de Ken-Fix, timer cada 15 min)
 internal/
   core/                  # Núcleo: no importa nada de adapters
     domain/              # Entidades, validaciones puras, errores tipados (errors.go), cuentas (consumo, rangos)
     ports/               # Interfaces: repositories.go, services.go, infra.go (hasher, tokens, storage, push, clock)
-    services/            # Casos de uso: auth, users, hotels, catalogs, orders, controls, consumption, logbook, home, reports, notifications
+    services/            # Casos de uso: auth, users, hotels, catalogs, orders, controls, consumption, logbook, kenfix, home, reports, notifications
   adapters/
     handlers/            # HTTP (Chi): router.go, middleware.go (auth, request id, logs), handlers y tests
     repository/
@@ -43,7 +45,8 @@ internal/
     security/            # bcrypt y JWT HS256
     firebase/            # FCM y Storage (URLs firmadas)
 docs/api.md              # Contratos de la API para el front
-deploy/aws/              # Deploy en la EC2 (servicio systemd, script de deploy, sitio de Caddy)
+docs/kenfix.md           # Reglas de Ken-Fix, formato del importador, timer del aviso diario
+deploy/aws/              # Deploy en la EC2 (servicios y timer de systemd, script de deploy, sitio de Caddy)
 render.yaml              # Deploy en Render (respaldo)
 ```
 
@@ -80,7 +83,8 @@ render.yaml              # Deploy en Render (respaldo)
   - Tanda B (00013, contracción) se aplica **después** del deploy: NOT NULL, UNIQUE, CHECK.
   - 00014 (rutina piscina) es de expansión: amplía CHECK y agrega datos. Se aplica **antes** del deploy.
   - 00015 (avisos de la campanita) es de expansión: tabla nueva. Se aplica **antes** del deploy.
-  - 00016 (habitación fuera de servicio en las órdenes) es de expansión: columna `room_out_of_service BOOLEAN NOT NULL DEFAULT false`. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 16.
+  - 00016 (habitación fuera de servicio en las órdenes) es de expansión: columna `room_out_of_service BOOLEAN NOT NULL DEFAULT false`. Se aplica **antes** del deploy.
+  - 00017 (Ken-Fix) es de expansión: tablas `kenfix_*`, CHECK ampliados de fotos (`KENFIX_REVIEW`) y campanita (`KENFIX_BLOCKS_TODAY`) y un paso más en `sigema_provision_hotel`. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 17. No carga habitaciones de ningún hotel.
   - Nunca se borran columnas en la misma migración que las reemplaza.
 - **Primero en una rama de Neon.** Toda migración se prueba en una rama creada desde producción, con `go run ./cmd/migrate up-to N` y los tests de integración. Recién después, y con OK explícito, se aplica en producción.
 - **Convenciones.**
@@ -90,6 +94,7 @@ render.yaml              # Deploy en Render (respaldo)
 - **Aprovisionamiento de hoteles.** `sigema_provision_hotel(hotel)` carga los catálogos, equipos, plantillas de control y medidores por defecto. Lo llama `POST /v1/hotels`. Un módulo nuevo con datos por defecto lo extiende con `CREATE OR REPLACE` en su migración, y lo mismo hace en `mock/store.go` (`provisioners`).
 - **Datos derivados no se guardan.** El consumo se calcula con `LEAD()`, y los reportes desde `orders`. Los indicadores (`GET /reports/kpis`) se calculan en `domain/kpi.go` a partir de las órdenes que devuelve `ReportRepository.OrderFacts`.
 - **Seed de desarrollo.** `go run ./cmd/migrate seed` (se niega a correr con `APP_ENV=production`) carga dos hoteles y usuarios de cada rol (contraseña `sigema-dev-123`), más datos de ejemplo de cada módulo (`devseed_*.go`).
+- **Repo público.** Ningún dato real de un hotel (números de habitación, nombres, uso) en migraciones, seeds, tests ni docs: se usan datos genéricos.
 
 ---
 
@@ -97,13 +102,13 @@ render.yaml              # Deploy en Render (respaldo)
 
 | Variable | Dónde | Descripción |
 | :--- | :--- | :--- |
-| `DATABASE_URL` | API y migrate | Conexión a PostgreSQL (requerida). |
+| `DATABASE_URL` | API, migrate y jobs | Conexión a PostgreSQL (requerida). |
 | `JWT_SECRET` | API | Al menos 32 caracteres aleatorios (requerida). En Render con `sync: false`. |
 | `JWT_TTL` | API | Duración del token (por defecto `12h`). |
 | `PORT` | API | Puerto HTTP (por defecto `8080`). |
 | `CORS_ALLOWED_ORIGINS` | API | Orígenes del front separados por coma. Si está vacía: `localhost:3000`, el front en Vercel y la app Capacitor (`handlers.DefaultAllowedOrigins`). Sin comodines. |
 | `APP_ENV` | API y migrate | `production` bloquea el seed de desarrollo y los tests de integración. |
-| `FIREBASE_CREDENTIALS_JSON` / `FIREBASE_CREDENTIALS_FILE` | API | Cuenta de servicio de Firebase. Sin ella, los push quedan en el log. |
+| `FIREBASE_CREDENTIALS_JSON` / `FIREBASE_CREDENTIALS_FILE` | API y jobs | Cuenta de servicio de Firebase. Sin ella, los push quedan en el log. |
 | `FIREBASE_STORAGE_BUCKET` | API | Bucket de las fotos. Sin él, las fotos nuevas van en `photo_base64` (compatibilidad). |
 | `INITIAL_HOTEL_NAME`, `INITIAL_HOTEL_ROOMS`, `INITIAL_HOTEL_SLUG`, `INITIAL_HOTEL_CITY` | migrate (solo la primera vez) | Hotel al que se asignan los datos que ya existían. |
 | `MIGRATION_TEMP_PASSWORD` | migrate (solo la primera vez) | Contraseña temporal para los usuarios sin contraseña (mínimo 8 caracteres). **Nunca en el código ni en git.** |
@@ -116,7 +121,7 @@ En AWS las variables viven en `/etc/sigema/sigema.env` de la instancia (o en Par
 
 ## 🧪 Pruebas
 
-- `internal/adapters/handlers/*_test.go` prueban la API completa sobre los repos `mock`: camino feliz, validaciones, permisos por rol, aislamiento entre hotel A y B, contraseña incorrecta, token vencido o con firma inválida, números de orden concurrentes, POST idempotentes, fotos, Inicio y reportes.
+- `internal/adapters/handlers/*_test.go` prueban la API completa sobre los repos `mock`: camino feliz, validaciones, permisos por rol, aislamiento entre hotel A y B, contraseña incorrecta, token vencido o con firma inválida, números de orden concurrentes, POST idempotentes, fotos, Inicio y reportes. `kenfix_test.go` cubre el plan, la regla de los 14 días, bloqueos, vacantes, orden de prioridad, importador y la ventana del aviso diario (con reloj fijo).
 - `internal/core/domain/*_test.go` prueban la cuenta del consumo (incluida ocupación 0 y cambio de medidor) y las validaciones de lecturas.
 - `internal/adapters/repository/postgres/integration_test.go` corre contra Postgres real **solo si** hay `TEST_DATABASE_URL`. Cubre migraciones up/down/up, hotel nuevo aprovisionado, números concurrentes, idempotencia, `LEAD()` y reportes.
 
@@ -127,6 +132,7 @@ go run ./cmd/migrate status                            # estado de migraciones (
 go run ./cmd/migrate up-to 12                          # tanda A, antes del deploy
 go run ./cmd/migrate up                                # tanda B, después del deploy
 go run ./cmd/api                                       # servidor
+go run ./cmd/jobs kenfix-daily                         # aviso diario de Ken-Fix (una corrida)
 go build -o sigema-api ./cmd/api
 ```
 

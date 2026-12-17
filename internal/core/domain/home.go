@@ -12,6 +12,8 @@ type HomeToday struct {
 	Alerts      *HomeAlerts      `json:"alerts"`
 	Orders      OrderCounts      `json:"orders"`
 	Logbook     *HomeLogbook     `json:"logbook"`
+	// Kenfix: resumen de la revisión de habitaciones (null para APPLICANT o si el hotel no cargó habitaciones).
+	Kenfix *HomeKenfix `json:"kenfix"`
 }
 
 // HomeRoutines: «Rutinas de hoy x de y». Se espera un control por cada turno
