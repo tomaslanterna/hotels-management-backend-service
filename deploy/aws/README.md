@@ -9,12 +9,13 @@ La API corre en la EC2 **`melollevas-api-test`** (sa-east-1, t4g.micro ARM64, Am
 | Binario | `/opt/sigema/api`, bajado de `s3://melollevas-test-314764577846-sa-east-1/deploy/sigema-api` |
 | Variables | `/etc/sigema/sigema.env` (solo root) |
 | Firebase | `/etc/secrets/sigema-app-firebase-adminsdk-fbsvc-26868e797a.json` (solo root) |
+| Fotos | Bucket privado `sigema-fotos-314764577846-sa-east-1` (sa-east-1), carpeta `hotels/` |
 | Script de deploy | `/usr/local/bin/sigema-deploy` |
 | Acceso | Administrador de sesiones (SSM). No hay clave SSH ni puerto 22 abierto. |
 
 Los archivos de esta carpeta son la copia de lo que está instalado: [`sigema.service`](sigema.service), [`sigema-deploy`](sigema-deploy) y [`Caddyfile.sigema`](Caddyfile.sigema).
 
-> La instancia es del stack de CloudFormation `melollevas-test` (entorno de prueba de otro proyecto). **Si se borra ese stack, se cae SIGEMA.** El rol de la instancia tiene una política extra, `sigema-api`, que solo deja leer `/sigema/prod/*` de Parameter Store.
+> La instancia es del stack de CloudFormation `melollevas-test` (entorno de prueba de otro proyecto). **Si se borra ese stack, se cae SIGEMA.** El rol de la instancia tiene una política extra, `sigema-api`, que deja leer `/sigema/prod/*` de Parameter Store y leer y escribir fotos en `sigema-fotos-314764577846-sa-east-1/hotels/*` (`s3:PutObject` y `s3:GetObject`; nada de listar ni borrar).
 
 ## Publicar una versión nueva
 
@@ -32,7 +33,7 @@ Los archivos de esta carpeta son la copia de lo que está instalado: [`sigema.se
 
 ## Secretos
 
-`sigema-deploy` los toma de **Parameter Store** si existe `/sigema/prod/DATABASE_URL` (SecureString, región sa-east-1): `DATABASE_URL`, `JWT_SECRET` y, opcionales, `FIREBASE_CREDENTIALS_JSON` y `FIREBASE_STORAGE_BUCKET`. Si no existe, usa `/etc/sigema/sigema.env` y el JSON de `/etc/secrets` tal como están.
+`sigema-deploy` los toma de **Parameter Store** si existe `/sigema/prod/DATABASE_URL` (SecureString, región sa-east-1): `DATABASE_URL`, `JWT_SECRET` y, opcionales, `FIREBASE_CREDENTIALS_JSON`, `FIREBASE_STORAGE_BUCKET` y `PHOTOS_S3_BUCKET`. Si no existe, usa `/etc/sigema/sigema.env` y el JSON de `/etc/secrets` tal como están.
 
 Formato de `/etc/sigema/sigema.env` (valores entre comillas simples; nunca en git):
 
@@ -43,7 +44,15 @@ JWT_TTL=12h
 DATABASE_URL='...'
 JWT_SECRET='...'
 FIREBASE_STORAGE_BUCKET=''
+PHOTOS_S3_BUCKET='sigema-fotos-314764577846-sa-east-1'
+PHOTOS_S3_REGION=sa-east-1
 ```
+
+## Fotos
+
+Las fotos (órdenes, novedades, controles y Ken-Fix) se guardan en el bucket `sigema-fotos-314764577846-sa-east-1`: acceso público bloqueado, cifrado SSE-S3 y dueño del bucket como dueño de los objetos. La API sube cada foto con el rol de la instancia y la muestra con una URL prefirmada que vence en una hora. No hace falta CORS: el front las usa en `<img>` y enlaces.
+
+Render (respaldo) no tiene credenciales de AWS: si se vuelve a Render, las fotos guardadas en S3 no se ven hasta volver a AWS.
 
 Sin JSON de Firebase, agregá `FIREBASE_CREDENTIALS_FILE=` (los push quedan en el log). `JWT_SECRET` tiene que ser el mismo que en Render para que las sesiones sirvan en las dos.
 

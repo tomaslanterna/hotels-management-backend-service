@@ -21,7 +21,7 @@ SIGEMA Backend es el servicio REST de mantenimiento hotelero **multi-hotel**. Ca
 - reportes;
 - avisos push (FCM) y avisos dentro de la app (campanita).
 
-Stack: **Go** + **Chi** (`github.com/go-chi/chi/v5`) + **PostgreSQL (Neon)** con `lib/pq`, migraciones con **goose**, **Firebase** (FCM y Storage), en **Arquitectura Hexagonal (Ports & Adapters)**.
+Stack: **Go** + **Chi** (`github.com/go-chi/chi/v5`) + **PostgreSQL (Neon)** con `lib/pq`, migraciones con **goose**, **Firebase** (FCM) y fotos en **Amazon S3** (o Firebase Storage), en **Arquitectura Hexagonal (Ports & Adapters)**.
 
 ---
 
@@ -44,6 +44,7 @@ internal/
       mock/              # Repos en memoria thread-safe (un Store con mutex) para los tests
     security/            # bcrypt y JWT HS256
     firebase/            # FCM y Storage (URLs firmadas)
+    s3storage/           # Fotos en un bucket privado de S3 (URLs prefirmadas de 1 hora)
 docs/api.md              # Contratos de la API para el front
 docs/kenfix.md           # Reglas de Ken-Fix, formato del importador, timer del aviso diario
 deploy/aws/              # Deploy en la EC2 (servicios y timer de systemd, script de deploy, sitio de Caddy)
@@ -109,7 +110,8 @@ render.yaml              # Deploy en Render (respaldo)
 | `CORS_ALLOWED_ORIGINS` | API | Orígenes del front separados por coma. Si está vacía: `localhost:3000`, el front en Vercel y la app Capacitor (`handlers.DefaultAllowedOrigins`). Sin comodines. |
 | `APP_ENV` | API y migrate | `production` bloquea el seed de desarrollo y los tests de integración. |
 | `FIREBASE_CREDENTIALS_JSON` / `FIREBASE_CREDENTIALS_FILE` | API y jobs | Cuenta de servicio de Firebase. Sin ella, los push quedan en el log. |
-| `FIREBASE_STORAGE_BUCKET` | API | Bucket de las fotos. Sin él, las fotos nuevas van en `photo_base64` (compatibilidad). |
+| `PHOTOS_S3_BUCKET` / `PHOTOS_S3_REGION` | API | Bucket privado de S3 para las fotos y su región (si falta la región, usa `AWS_REGION`). Si está, manda sobre Firebase Storage. Credenciales: las del SDK de AWS (en la EC2, el rol de la instancia). |
+| `FIREBASE_STORAGE_BUCKET` | API | Bucket de Firebase Storage para las fotos, si no hay `PHOTOS_S3_BUCKET`. Sin ninguno de los dos, las fotos de órdenes van en `photo_base64` (compatibilidad) y las de novedades, controles y Ken-Fix no se pueden subir. |
 | `INITIAL_HOTEL_NAME`, `INITIAL_HOTEL_ROOMS`, `INITIAL_HOTEL_SLUG`, `INITIAL_HOTEL_CITY` | migrate (solo la primera vez) | Hotel al que se asignan los datos que ya existían. |
 | `MIGRATION_TEMP_PASSWORD` | migrate (solo la primera vez) | Contraseña temporal para los usuarios sin contraseña (mínimo 8 caracteres). **Nunca en el código ni en git.** |
 | `SUPERADMIN_USERNAME`, `SUPERADMIN_NAME`, `SUPERADMIN_PASSWORD` | `migrate create-superadmin` | Primer SUPERADMIN (tiene que cambiar la contraseña al entrar). |

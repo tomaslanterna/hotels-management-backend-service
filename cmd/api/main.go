@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	fbadapter "hotels-management-backend-service/internal/adapters/firebase"
 	"hotels-management-backend-service/internal/adapters/handlers"
 	"hotels-management-backend-service/internal/adapters/repository/postgres"
+	"hotels-management-backend-service/internal/adapters/s3storage"
 	"hotels-management-backend-service/internal/adapters/security"
 	"hotels-management-backend-service/internal/core/ports"
 	"hotels-management-backend-service/internal/core/services"
@@ -64,7 +66,9 @@ func run() error {
 	hasher := security.NewBcryptHasher(0)
 
 	// Firebase: avisos push (FCM) y fotos (Storage). Sin credenciales, los avisos
-	// quedan en el log y las fotos nuevas en modo compatibilidad.
+	// quedan en el log. Las fotos van a S3 si hay PHOTOS_S3_BUCKET; si no, a
+	// Firebase Storage; sin ninguno de los dos, en modo compatibilidad.
+	s3Bucket := os.Getenv("PHOTOS_S3_BUCKET")
 	var pushSender ports.PushSender
 	var fileStorage ports.FileStorage
 	fbApp, err := fbadapter.NewApp(context.Background(), fbadapter.Config{
@@ -76,20 +80,32 @@ func run() error {
 		return err
 	}
 	if fbApp == nil {
-		slog.Warn("Firebase sin credenciales: push en modo simulación y fotos sin Storage")
+		slog.Warn("Firebase sin credenciales: push en modo simulación")
 	} else {
 		if sender, err := fbadapter.NewPushSender(context.Background(), fbApp); err != nil {
 			slog.Error("FCM no disponible", "err", err)
 		} else {
 			pushSender = sender
 		}
-		if bucket := os.Getenv("FIREBASE_STORAGE_BUCKET"); bucket == "" {
-			slog.Warn("FIREBASE_STORAGE_BUCKET vacío: las fotos nuevas se guardan en modo compatibilidad")
-		} else if st, err := fbadapter.NewStorage(context.Background(), fbApp, bucket); err != nil {
-			return err
-		} else {
+		if bucket := os.Getenv("FIREBASE_STORAGE_BUCKET"); bucket != "" && s3Bucket == "" {
+			st, err := fbadapter.NewStorage(context.Background(), fbApp, bucket)
+			if err != nil {
+				return err
+			}
 			fileStorage = st
 		}
+	}
+	if s3Bucket != "" {
+		region := cmp.Or(os.Getenv("PHOTOS_S3_REGION"), os.Getenv("AWS_REGION"))
+		st, err := s3storage.NewFromEnv(context.Background(), s3Bucket, region)
+		if err != nil {
+			return err
+		}
+		fileStorage = st
+		slog.Info("fotos en S3", "bucket", s3Bucket, "region", region)
+	}
+	if fileStorage == nil {
+		slog.Warn("sin almacenamiento de fotos: las fotos nuevas se guardan en modo compatibilidad")
 	}
 
 	// 4. Servicios (casos de uso)
