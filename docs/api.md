@@ -76,7 +76,7 @@ El token es un JWT HS256 con `sub`, `hotel_id`, `role` y `exp`, y dura `JWT_TTL`
 
 ### `GET /auth/me`
 
-Devuelve el usuario y su hotel: `{ ...user, "hotel": { "id", "name", "slug", "totalRooms", "timezone" } }`.
+Devuelve el usuario y su hotel: `{ ...user, "hotel": { "id", "name", "slug", "totalRooms", "kitchens", "timezone" } }`.
 
 ### `POST /auth/change-password`
 
@@ -91,10 +91,10 @@ Body: `{ "name": "…", "avatarUrl": "https://…" }`. Devuelve el usuario.
 | Método | Ruta | Body / respuesta |
 | --- | --- | --- |
 | GET | `/hotels?limit=&before=` | `{items, nextCursor}` de `Hotel` |
-| POST | `/hotels` | `{ "name", "slug", "city"?, "totalRooms", "timezone"? }` responde `201 Hotel`. Crea el hotel con sus sectores, tipos de falla, equipos, plantillas de control y medidores por defecto. |
-| PATCH | `/hotels/{id}` | `{ "name"?, "city"?, "totalRooms"?, "timezone"?, "active"? }` |
+| POST | `/hotels` | `{ "name", "slug", "city"?, "totalRooms", "kitchens"?, "timezone"? }` responde `201 Hotel`. Crea el hotel con sus sectores, tipos de falla, equipos, plantillas de control y medidores por defecto. |
+| PATCH | `/hotels/{id}` | `{ "name"?, "city"?, "totalRooms"?, "kitchens"?, "timezone"?, "active"? }` |
 
-`Hotel`: `{ id, name, slug, city, totalRooms, timezone, active, createdAt }`. Un hotel inactivo no puede iniciar sesión.
+`Hotel`: `{ id, name, slug, city, totalRooms, kitchens, timezone, active, createdAt }`. Un hotel inactivo no puede iniciar sesión. `kitchens` es la cantidad de cocinas (de 1 a 50, por defecto 1): el consumo de gas se reparte por cocina (ver Consumos).
 
 ## Usuarios del hotel (ADMIN)
 
@@ -157,7 +157,7 @@ Son para ADMIN y TECHNICIAN. Cada hotel tiene tres plantillas:
   | Sección | key | Ítem | Tipo |
   | --- | --- | --- | --- |
   | Agua | `num:ph` | pH | `NUMBER`, sin unidad, normal 7,2–7,6 |
-  | Agua | `num:cl` | Cloro | `NUMBER`, ppm |
+  | Agua | `num:cl` | Cloro | `NUMBER`, ppm (opcional). El front lo elige entre 0, 1, 3, 5 y «+7»; «+7» (7 o más) se guarda como `7`. La API acepta cualquier número ≥ 0 (lecturas viejas cargadas a mano). |
   | Agua | `num:temp` | Temperatura | `NUMBER`, °C |
   | Agua | `num:salt` | Sal | `NUMBER`, ppm (opcional) |
   | Equipos | `state:FILTRO`, `state:BOMBA`, `state:TE`, `state:CLOR` | Filtro, Bomba, Tablero eléctrico, Clorador | `STATE` `OK_FAIL` |
@@ -268,10 +268,12 @@ Son para ADMIN y TECHNICIAN. Cada hotel tiene los medidores `Gas` (m³) y `Agua`
 { "id", "date": "2026-06-08", "occupiedRooms": 40, "recordedById", "recordedByName", "recordedAt", "notes",
   "gasReading": 1000, "waterReading": 500,
   "readings": [ { "meterId", "kind": "GAS", "name": "Gas", "unit": "m³", "value": 1000, "meterReplaced": false,
-                  "consumption": 50, "periodDays": 1, "perRoom": 1.25 } ] }
+                  "consumption": 50, "periodDays": 1, "perRoom": 1.25, "perKitchenDay": 25 } ] }
 ```
 
 El consumo no se guarda: se calcula con `LEAD()`. `consumption` es la lectura siguiente menos la de este día, `periodDays` son los días hasta la lectura siguiente, y `perRoom` es `consumption / occupiedRooms`, con 3 decimales. Son `null` si todavía no hay lectura siguiente o si en la siguiente se cambió el medidor. `perRoom` también es `null` si la ocupación es 0.
+
+`perKitchenDay` es solo del medidor de gas (en los demás es `null`): el gas se reparte por cocina, no por habitación. Es `consumption / kitchens del hotel / periodDays` (m³ por cocina y día), con 3 decimales, y es `null` cuando `consumption` lo es. El agua sigue siendo por habitación ocupada (`perRoom`).
 
 ## Libro de novedades
 
@@ -380,7 +382,7 @@ Todo `/kenfix` es para ADMIN y TECHNICIAN; APPLICANT recibe `403`. Solo ADMIN pu
 ```json
 {
   "date": "2026-06-10",
-  "hotel": { "id", "name", "slug", "totalRooms", "timezone" },
+  "hotel": { "id", "name", "slug", "totalRooms", "kitchens", "timezone" },
   "routines": { "done": 2, "expected": 5, "items": [
       { "type": "DAILY_CHECKLIST", "templateId", "templateName", "shift": "MORNING", "done": true,
         "runId": "…", "doneAt": "…", "doneBy": "Carlos Gómez" } ] },

@@ -17,13 +17,13 @@ func NewHotelRepository(db *sql.DB) ports.HotelRepository {
 	return &hotelRepository{db: db}
 }
 
-const hotelCols = `id, name, slug, city, total_rooms, timezone, active, created_at`
+const hotelCols = `id, name, slug, city, total_rooms, kitchens, timezone, active, created_at`
 const errHotelNotFound = "hotel no encontrado"
 
 func scanHotel(s scanner) (*domain.Hotel, error) {
 	var h domain.Hotel
 	var city sql.NullString
-	if err := s.Scan(&h.ID, &h.Name, &h.Slug, &city, &h.TotalRooms, &h.Timezone, &h.Active, &h.CreatedAt); err != nil {
+	if err := s.Scan(&h.ID, &h.Name, &h.Slug, &city, &h.TotalRooms, &h.Kitchens, &h.Timezone, &h.Active, &h.CreatedAt); err != nil {
 		return nil, err
 	}
 	h.City = strPtr(city)
@@ -72,8 +72,8 @@ func (r *hotelRepository) Create(ctx context.Context, req domain.CreateHotelRequ
 	err := inTx(ctx, r.db, func(tx *sql.Tx) error {
 		var err error
 		h, err = scanHotel(tx.QueryRowContext(ctx, `
-			INSERT INTO hotels (name, slug, city, total_rooms, timezone) VALUES ($1, $2, $3, $4, $5)
-			RETURNING `+hotelCols, req.Name, req.Slug, nullStr(req.City), req.TotalRooms, req.Timezone))
+			INSERT INTO hotels (name, slug, city, total_rooms, kitchens, timezone) VALUES ($1, $2, $3, $4, $5, $6)
+			RETURNING `+hotelCols, req.Name, req.Slug, nullStr(req.City), req.TotalRooms, req.KitchenCount(), req.Timezone))
 		if err != nil {
 			return mapErr(err, errHotelNotFound)
 		}
@@ -93,6 +93,9 @@ func (r *hotelRepository) Update(ctx context.Context, id string, req domain.Upda
 	}
 	if req.TotalRooms != nil {
 		b.add("total_rooms", *req.TotalRooms)
+	}
+	if req.Kitchens != nil {
+		b.add("kitchens", *req.Kitchens)
 	}
 	if req.Timezone != nil {
 		b.add("timezone", *req.Timezone)

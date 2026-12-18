@@ -46,7 +46,8 @@ type ConsumptionReading struct {
 // MeterReading es el valor de un medidor. Consumption es lo consumido desde
 // esta lectura hasta la siguiente (PeriodDays días); null si todavía no hay
 // lectura siguiente o si se cambió el medidor. PerRoom es null si no hubo
-// habitaciones ocupadas.
+// habitaciones ocupadas. PerKitchenDay es solo del gas, que se reparte por
+// cocina: consumo / cocinas del hotel / días del período.
 type MeterReading struct {
 	MeterID       string         `json:"meterId"`
 	Kind          MeterKind      `json:"kind"`
@@ -57,6 +58,7 @@ type MeterReading struct {
 	Consumption   *float64       `json:"consumption"`
 	PeriodDays    *int           `json:"periodDays"`
 	PerRoom       *float64       `json:"perRoom"`
+	PerKitchenDay *float64       `json:"perKitchenDay"`
 	Next          *MeterNeighbor `json:"-"` // la lectura siguiente del medidor (la carga el repositorio)
 }
 
@@ -72,13 +74,14 @@ func round(v float64, decimals int) float64 {
 	return math.Round(v*p) / p
 }
 
-// Compute calcula consumo, días y consumo por habitación de cada medidor y
+// Compute calcula consumo, días y consumo por habitación de cada medidor, el
+// del gas por cocina y día (kitchens es la cantidad de cocinas del hotel), y
 // completa los campos de compatibilidad.
-func (c *ConsumptionReading) Compute() {
+func (c *ConsumptionReading) Compute(kitchens int) {
 	c.GasReading, c.WaterReading = nil, nil
 	for i := range c.Readings {
 		r := &c.Readings[i]
-		r.Consumption, r.PeriodDays, r.PerRoom = nil, nil, nil
+		r.Consumption, r.PeriodDays, r.PerRoom, r.PerKitchenDay = nil, nil, nil, nil
 		if n := r.Next; n != nil && !n.Replaced {
 			cons := round(n.Value-r.Value, 2)
 			days := int(n.Date.Time().Sub(c.Date.Time()).Hours() / 24)
@@ -86,6 +89,10 @@ func (c *ConsumptionReading) Compute() {
 			if c.OccupiedRooms > 0 {
 				per := round(cons/float64(c.OccupiedRooms), 3)
 				r.PerRoom = &per
+			}
+			if r.Kind == MeterGas && kitchens > 0 && days > 0 {
+				per := round(cons/float64(kitchens)/float64(days), 3)
+				r.PerKitchenDay = &per
 			}
 		}
 		v := r.Value

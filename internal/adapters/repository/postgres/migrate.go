@@ -26,7 +26,7 @@ func NewMigrator(db *sql.DB, cfg migrations.Config, verbose bool) (*goose.Provid
 // después de 00013 porque 00013 ya estaba aplicada; 00015 agrega la tabla de
 // avisos; 00016, la habitación fuera de servicio de las órdenes; 00017, Ken-Fix). Al agregar
 // una migración de expansión, subí este número.
-const RequiredSchemaVersion = 17
+const RequiredSchemaVersion = 18
 
 // CheckSchema verifica que la base tenga al menos RequiredSchemaVersion.
 // La API no migra sola: si falta alguna, no arranca (las migraciones se corren
