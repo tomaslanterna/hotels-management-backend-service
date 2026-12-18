@@ -86,6 +86,7 @@ render.yaml              # Deploy en Render (respaldo)
   - 00015 (avisos de la campanita) es de expansión: tabla nueva. Se aplica **antes** del deploy.
   - 00016 (habitación fuera de servicio en las órdenes) es de expansión: columna `room_out_of_service BOOLEAN NOT NULL DEFAULT false`. Se aplica **antes** del deploy.
   - 00017 (Ken-Fix) es de expansión: tablas `kenfix_*`, CHECK ampliados de fotos (`KENFIX_REVIEW`) y campanita (`KENFIX_BLOCKS_TODAY`) y un paso más en `sigema_provision_hotel`. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 17. No carga habitaciones de ningún hotel.
+  - 00018 (cocinas del hotel) es de expansión: columna `hotels.kitchens INT NOT NULL DEFAULT 1` (de 1 a 50), para el gas por cocina y día. Se aplica **antes** del deploy y `RequiredSchemaVersion` es 18. La cantidad real de cada hotel se carga con `PATCH /v1/hotels/{id}`, nunca en la migración.
   - Nunca se borran columnas en la misma migración que las reemplaza.
 - **Primero en una rama de Neon.** Toda migración se prueba en una rama creada desde producción, con `go run ./cmd/migrate up-to N` y los tests de integración. Recién después, y con OK explícito, se aplica en producción.
 - **Convenciones.**
@@ -93,7 +94,7 @@ render.yaml              # Deploy en Render (respaldo)
   - Toda tabla con datos de un hotel tiene `hotel_id NOT NULL` y un índice que empieza por `hotel_id`.
   - `TIMESTAMPTZ` para instantes, `DATE` (día local del hotel) para fechas de día, `NUMERIC` para lecturas y rangos.
 - **Aprovisionamiento de hoteles.** `sigema_provision_hotel(hotel)` carga los catálogos, equipos, plantillas de control y medidores por defecto. Lo llama `POST /v1/hotels`. Un módulo nuevo con datos por defecto lo extiende con `CREATE OR REPLACE` en su migración, y lo mismo hace en `mock/store.go` (`provisioners`).
-- **Datos derivados no se guardan.** El consumo se calcula con `LEAD()`, y los reportes desde `orders`. Los indicadores (`GET /reports/kpis`) se calculan en `domain/kpi.go` a partir de las órdenes que devuelve `ReportRepository.OrderFacts`.
+- **Datos derivados no se guardan.** El consumo se calcula con `LEAD()` (el gas por cocina y día con `hotels.kitchens`), y los reportes desde `orders`. Los indicadores (`GET /reports/kpis`) se calculan en `domain/kpi.go` a partir de las órdenes que devuelve `ReportRepository.OrderFacts`.
 - **Seed de desarrollo.** `go run ./cmd/migrate seed` (se niega a correr con `APP_ENV=production`) carga dos hoteles y usuarios de cada rol (contraseña `sigema-dev-123`), más datos de ejemplo de cada módulo (`devseed_*.go`).
 - **Repo público.** Ningún dato real de un hotel (números de habitación, nombres, uso) en migraciones, seeds, tests ni docs: se usan datos genéricos.
 

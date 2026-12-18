@@ -73,6 +73,10 @@ func TestConsumptionReadings(t *testing.T) {
 	if g := day8.Readings[0]; *g.Consumption != 50 || *g.PeriodDays != 1 || *g.PerRoom != 1.25 {
 		t.Fatalf("gas del 8: %+v", g)
 	}
+	// el gas se reparte por las 2 cocinas del hotel A; el agua no
+	if g := day8.Readings[0]; g.PerKitchenDay == nil || *g.PerKitchenDay != 25 || day8.Readings[1].PerKitchenDay != nil {
+		t.Fatalf("gas por cocina del 8: %+v", day8.Readings)
+	}
 	if w := day9.Readings[1]; *w.Consumption != 40 || *w.PerRoom != 0.8 {
 		t.Fatalf("agua del 9: %+v", w)
 	}

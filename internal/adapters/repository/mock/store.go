@@ -81,8 +81,8 @@ func NewStore(passwordHash string) *Store {
 	}
 	created := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	city := "Montevideo"
-	s.hotels[HotelA] = &domain.Hotel{ID: HotelA, Name: "Hotel A", Slug: "hotel-a", City: &city, TotalRooms: 92, Timezone: "America/Montevideo", Active: true, CreatedAt: created}
-	s.hotels[HotelB] = &domain.Hotel{ID: HotelB, Name: "Hotel B", Slug: "hotel-b", TotalRooms: 40, Timezone: "America/Montevideo", Active: true, CreatedAt: created}
+	s.hotels[HotelA] = &domain.Hotel{ID: HotelA, Name: "Hotel A", Slug: "hotel-a", City: &city, TotalRooms: 92, Kitchens: 2, Timezone: "America/Montevideo", Active: true, CreatedAt: created}
+	s.hotels[HotelB] = &domain.Hotel{ID: HotelB, Name: "Hotel B", Slug: "hotel-b", TotalRooms: 40, Kitchens: 1, Timezone: "America/Montevideo", Active: true, CreatedAt: created}
 	for _, h := range []string{HotelA, HotelB} {
 		s.provision(h)
 	}

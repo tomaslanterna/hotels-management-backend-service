@@ -48,7 +48,7 @@ func (r *hotelRepository) Create(_ context.Context, req domain.CreateHotelReques
 		}
 	}
 	h := &domain.Hotel{ID: uuid.NewString(), Name: req.Name, Slug: req.Slug, City: req.City, TotalRooms: req.TotalRooms,
-		Timezone: req.Timezone, Active: true, CreatedAt: r.s.now()}
+		Kitchens: req.KitchenCount(), Timezone: req.Timezone, Active: true, CreatedAt: r.s.now()}
 	r.s.hotels[h.ID] = h
 	r.s.provision(h.ID)
 	cp := *h
@@ -70,6 +70,9 @@ func (r *hotelRepository) Update(_ context.Context, id string, req domain.Update
 	}
 	if req.TotalRooms != nil {
 		h.TotalRooms = *req.TotalRooms
+	}
+	if req.Kitchens != nil {
+		h.Kitchens = *req.Kitchens
 	}
 	if req.Timezone != nil {
 		h.Timezone = *req.Timezone

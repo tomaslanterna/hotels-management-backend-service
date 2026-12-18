@@ -35,10 +35,19 @@ func (s *consumptionService) Meters(ctx context.Context, p domain.Principal, inc
 	return s.readings.Meters(ctx, p.HotelID, includeInactive)
 }
 
-func computeAll(list []domain.ConsumptionReading) {
+func computeAll(list []domain.ConsumptionReading, kitchens int) {
 	for i := range list {
-		list[i].Compute()
+		list[i].Compute(kitchens)
 	}
+}
+
+// kitchens es la cantidad de cocinas del hotel, para el gas por cocina.
+func (s *consumptionService) kitchens(ctx context.Context, hotelID string) (int, error) {
+	hotel, err := s.hotels.GetByID(ctx, hotelID)
+	if err != nil {
+		return 0, err
+	}
+	return hotel.Kitchens, nil
 }
 
 // List: por defecto los últimos 30 días; como máximo 366.
@@ -72,7 +81,7 @@ func (s *consumptionService) List(ctx context.Context, p domain.Principal, from,
 	if err != nil {
 		return nil, err
 	}
-	computeAll(list)
+	computeAll(list, hotel.Kitchens)
 	return list, nil
 }
 
@@ -84,7 +93,11 @@ func (s *consumptionService) Latest(ctx context.Context, p domain.Principal) (*d
 	if err != nil || r == nil {
 		return nil, err
 	}
-	r.Compute()
+	kitchens, err := s.kitchens(ctx, p.HotelID)
+	if err != nil {
+		return nil, err
+	}
+	r.Compute(kitchens)
 	return r, nil
 }
 
@@ -96,7 +109,11 @@ func (s *consumptionService) Get(ctx context.Context, p domain.Principal, id str
 	if err != nil {
 		return nil, err
 	}
-	r.Compute()
+	kitchens, err := s.kitchens(ctx, p.HotelID)
+	if err != nil {
+		return nil, err
+	}
+	r.Compute(kitchens)
 	return r, nil
 }
 

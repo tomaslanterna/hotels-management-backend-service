@@ -298,7 +298,7 @@ func TestIntegration(t *testing.T) {
 		if err != nil || len(list) != 1 {
 			t.Fatalf("listado: %v %v", list, err)
 		}
-		list[0].Compute()
+		list[0].Compute(1)
 		r := list[0].Readings[0]
 		if r.Consumption == nil || *r.Consumption != 30.25 || *r.PeriodDays != 2 || r.PerRoom != nil {
 			t.Fatalf("consumo: %+v", r)
